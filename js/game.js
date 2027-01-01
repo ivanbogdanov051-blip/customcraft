@@ -3,7 +3,7 @@ import * as THREE from '../lib/three.module.min.js';
 import { World, moveBody } from './world.js';
 import { B, BLOCKS, NB, SOLID, WH, SEA, CRATE, CRATES } from './blocks.js';
 import { Character, EMOTES } from './character.js';
-import { ITEMS, RAR, rgb, mk, roll, stat, ench, itemMesh, holdPose, armourLook, crateLoot, cleanItem, rated } from './items.js';
+import { ITEMS, RAR, rgb, mk, roll, stat, ench, itemMesh, itemKey, matOf, nameOf, holdPose, armourLook, crateLoot, cleanItem, rated } from './items.js';
 import { presetSkin, randomSkin, PRESET_NAMES, loadSkin, safeSkinURL } from './skins.js';
 import { mulberry, clamp, hash3, lerp } from './noise.js';
 import { combat } from './combat.js';
@@ -33,13 +33,13 @@ export class Actor {
   get center() { const h = this.ch.rag?.hips; return h ? V(h.x, h.y, h.z) : V(this.pos.x, this.pos.y + 0.95, this.pos.z); }
   get dir() { const c = Math.cos(this.pitch); return V(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c); }
   setHeld(i) {
-    const k = i ? i.id + i.r + JSON.stringify(i.e ?? 0) : ''; if (k === this.heldKey) return; this.heldKey = k; this.held = i; this.hold = holdPose(i); this.draw = 0;
+    const k = itemKey(i); if (k === this.heldKey) return; this.heldKey = k; this.held = i; this.hold = holdPose(i); this.draw = 0;
     const mkm = () => { const m = itemMesh(i); m.userData.u.uEnt = this.ch.u.uEnt; return m; }; this.ch.setItem(i ? mkm() : null, i && ITEMS[i.id].dual ? mkm() : null);
   }
-  setArmour(a) { this.armour = a; this.ch.setArmour(a.map(armourLook)); const old = this.maxHp; this.maxHp = MAXHP + a.reduce((s, i) => s + ench(i, 'vital') * 5, 0); if (this.hp > this.maxHp || this.hp === old) this.hp = this.maxHp; }
+  setArmour(a) { this.armour = a; this.ch.setArmour(a.map(armourLook)); const old = this.maxHp; this.maxHp = MAXHP + a.reduce((s, i) => s + (ITEMS[i?.id]?.mat === 'bone' ? 10 : 0), 0); if (this.hp > this.maxHp || this.hp === old) this.hp = this.maxHp; }
   sumE(k) { return this.armour.reduce((s, i) => s + ench(i, k), 0); }
-  get defense() { let d = 0; for (const i of this.armour) if (i) d += ITEMS[i.id].arm * RAR[i.r].m; return 1 - (1 - 15 / (15 + d)) - Math.min(0.4, this.sumE('prot') * 0.04) * (15 / (15 + d)); }
-  get speed() { return (1 + this.sumE('swift') * 0.06 + (this.buffs.speed > 0 ? 0.35 : 0)) * (this.slow > 0 ? 0.55 : 1); }
+  get defense() { let d = 0; for (const i of this.armour) if (i) d += ITEMS[i.id].arm * RAR[i.r].m; return 1 - (1 - 15 / (15 + d)); }
+  get speed() { const h = this.held; return (1 + this.sumE('trail') * 0.12 + this.armour.reduce((n, i) => n + (ITEMS[i?.id]?.mat === 'mythril'), 0) * 0.05 + ench(h, 'quick') * 0.2 + (h && ITEMS[h.id].k !== 'armour' ? matOf(h)?.speed ?? 0 : 0) + (this.buffs.speed > 0 ? 0.35 : 0)) * (this.slow > 0 ? 0.55 : 1); }
 }
 
 export class Game {
@@ -127,10 +127,11 @@ export class Game {
       case 'spawn': { const a = own(m.id); if (a) { this.revive(a, vec(m.p)); relay(); } return; }
       case 'sw': { const a = own(m.id); if (a) { a.ch.doSwing(String(m.k), num(m.d, 0.1, 2, 0.3)); if (m.s) this.slashFx(a, m.k); relay(); } return; }
       case 'em': { const a = own(m.id); if (a && Object.hasOwn(EMOTES, m.n)) { a.ch.playEmote(m.n); relay(); } return; }
-      case 'proj': { const a = A(m.by); if (a && (!host || a.owner === from)) { this.addProj(m.k, a, vec(m.p), vec(m.v, 120), { c: m.c, block: num(m.b, 0, NB - 1), aoe: num(m.o, 0, 12) }, false); relay(); } return; }
+      case 'proj': { const a = A(m.by); if (a && (!host || a.owner === from)) { this.addProj(m.k, a, vec(m.p), vec(m.v, 120), { c: m.c, block: num(m.b, 0, NB - 1), aoe: num(m.o, 0, 12), ghost: m.g === 1, bounce: num(m.n, 0, 6) | 0 }, false); relay(); } return; }
       case 'boom': this.boomFx(vec(m.p), num(m.r, 0, 12), m.c); relay(); return;
       case 'fx': this.playFx(m); relay(); return;
       case 'imp': { const a = A(m.id); if (a?.mine) this.impulse(a, vec(m.k, 70), m.s); else if (host && a) this.net.send(m, a.owner); return; }
+      case 'tp': { const a = A(m.id); if (a?.mine) this.warp(a, vec(m.p)); else if (host && a) this.net.send(m, a.owner); return; }
       case 'rdrop': if (host) { const i = cleanItem(m.i); if (i) this.spawnDrop(i, vec(m.p), vec(m.v, 20)); } return;
       case 'drop': if (!host) { const i = cleanItem(m.i); if (i) this.addDrop(m.id, i, vec(m.p), vec(m.v, 20)); } return;
       case 'take': if (host) this.grant(m.id, from); return;
@@ -175,11 +176,11 @@ export class Game {
     if (!a || a.dead || a === by) return; k.x = num(k.x, -70, 70); if (a.mine) this.hurt(a, by, d, k, o); else this.tell({ t: 'hit', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), o });
   }
   hurt(a, by, d, k, o) {
-    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; if (by?.bot && (this.inSpawn(a) || this.inSpawn(by))) return; const raw = d; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff]; if (a.buffs.stone > 0) d *= 0.65;
-    const ob = a.armour.reduce((n, i) => n + (ITEMS[i?.id]?.mat === 'obsidian'), 0); if (ob && (o.blast || o.w === 'boom' || o.w === 'fire' || o.w === 'lava')) d *= 1 - ob * 0.18; const gd = o.true ? 0 : this.guarded(a, by); if (gd && !o.thorn) { d *= 1 - gd; k.multiplyScalar(1 - gd * 0.7); if (o.rag) o = { ...o, rag: 0 }; this.audio.play('stick', a.center); const e = a.eye.addScaledVector(a.dir, 0.6); this.fxAll({ k: 'ring', p: [e.x, e.y - 0.4, e.z], s: 0.8, c: [0.7, 0.85, 1] }); }
-    a.hp -= d; if (by && by !== a) { a.lastHit = by.id; a.lastHitT = 8; if (a.ai) { a.ai.angry = 6; a.ai.calm = 0; if (a.ai.target !== by && !this.inSpawn(a)) { a.ai.target = by; a.ai.react = 0.3 + Math.random() * 0.7; } } const th = a.sumE('thorn'); if (th && !o.thorn && !o.proj) this.hit(a, by, raw * 0.1 * th, V(), { thorn: 1 }); }
+    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; if (by?.bot && (this.inSpawn(a) || this.inSpawn(by))) return; const raw = d; if (this.armourSaves(a, by, d, o)) return; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff]; if (a.buffs.stone > 0) d *= 0.65;
+    const ob = a.armour.reduce((n, i) => n + (ITEMS[i?.id]?.mat === 'obsidian'), 0); const rb = o.w === 'fire' || o.w === 'lava' ? a.armour.reduce((n, i) => n + (ITEMS[i?.id]?.mat === 'ruby'), 0) : 0; if (rb) { d *= 1 - rb * 0.25; if (d <= 0) return; } if (ob && (o.blast || o.w === 'boom' || o.w === 'fire' || o.w === 'lava')) d *= 1 - ob * 0.18; const gd = o.true ? 0 : this.guarded(a, by); if (gd && !o.thorn) { d *= 1 - gd; k.multiplyScalar(1 - gd * 0.7); if (o.rag) o = { ...o, rag: 0 }; this.audio.play('stick', a.center); const e = a.eye.addScaledVector(a.dir, 0.6); this.fxAll({ k: 'ring', p: [e.x, e.y - 0.4, e.z], s: 0.8, c: [0.7, 0.85, 1] }); }
+    a.hp -= d; if (by && by !== a) { a.lastHit = by.id; a.lastHitT = 8; if (a.ai) { a.ai.angry = 6; a.ai.calm = 0; if (a.ai.target !== by && !this.inSpawn(a)) { a.ai.target = by; a.ai.react = 0.3 + Math.random() * 0.7; } } const th = a.sumE('thorn'); if (th && !o.thorn && !o.proj) this.hit(a, by, raw * Math.min(1.5, 0.25 * th), V(), { thorn: 1 }); }
     if (o.fire) a.burn = Math.max(a.burn, o.fire); if (o.frost) { a.slow = Math.max(a.slow, o.frost); } if (o.venom) a.venom = Math.max(a.venom, o.venom); if (o.stun) a.stun = Math.max(a.stun, o.stun);
-    const big = k.length(); this.tell({ t: 'hurt', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), hp: r2(Math.max(0, a.hp)), c: o.crit ? 1 : 0 }); this.hurtFx(a, by, d, k, o.crit);
+    if (a.hp <= 0 && this.cheatDeath(a, o.w)) k = V(); const big = k.length(); this.tell({ t: 'hurt', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), hp: r2(Math.max(0, a.hp)), c: o.crit ? 1 : 0 }); this.hurtFx(a, by, d, k, o.crit);
     if (a === this.me) { this.R.fx.hurt = Math.min(1, this.R.fx.hurt + 0.25 + d * 0.02); this.fx.shake = Math.max(this.fx.shake, Math.min(0.5, d * 0.02)); this.hurtDir = by ? Math.atan2(by.pos.x - a.pos.x, by.pos.z - a.pos.z) : null; }
     if (a.hp <= 0) return this.kill(a, by ?? (a.lastHitT > 0 ? this.actors.get(a.lastHit) : null), k, o.w ?? '');
     if (o.rag || big > 15 || (d > 26 && big > 5)) this.rag(a, k, o.rag || clamp(big * 0.07, 0.9, 2.6), o.at); else this.impulse(a, k);
@@ -198,6 +199,7 @@ export class Game {
     a.dead = true; a.hp = 0; a.ragT = 1e9; a.respawn = a.bot ? 3.5 + Math.random() * 3 : 4; a.burn = a.venom = 0; a.inv = false; this.doRag(a, k, 1e9, 0.75); a.ch.tint[3] = 0; const c = a.center; this.audio.play('die', c); this.fx.hit(c.x, c.y, c.z, k.x, k.z, true); if (a.ch.tag) a.ch.hideTag = true;
     const wn = ITEMS[w]?.n, rc = by?.held && by.held.id === w ? RAR[by.held.r].c : '#c9d0dc'; this.ui.feed(by ? [[by.name, by === this.me ? '#ffd257' : '#fff'], [' ✕ ', '#ff6a5a'], [a.name, a === this.me ? '#ffd257' : '#fff'], ...(wn ? [[' · ' + wn, rc]] : [])] : [[a.name, a === this.me ? '#ffd257' : '#fff'], [' ' + (w === 'fall' ? 'hit the ground too hard' : w === 'lava' ? 'tried to swim in lava' : w === 'void' ? 'fell out of the world' : w === 'boom' ? 'blew up' : w === 'venom' ? 'was poisoned' : 'died')]]);
     if (by === this.me && a !== this.me) { this.audio.play('kill'); this.ui.killed(a.name); this.gainXp(a.bot ? 30 : 60); this.streak = (this.streak ?? 0) + 1; if (this.streak > 1) this.ui.toast(`${this.streak} kill streak`); } if (a === this.me) { this.streak = 0; this.onDeath(by); }
+    if (by?.mine && by !== a && ench(by.held, 'corpse')) { const l = ench(by.held, 'corpse'), it = by.held; this.after(0.35, () => this.explode(a.center, 2.6 + l, 16 + l * 10, by, { w: it.id, self: false })); } if (by === this.me && a !== this.me && !this.creative) { const n = a.bot ? 10 : 25; this.give(mk('coin', n)); this.ui.pick('coin', n); }
     if (this.host) { a.deaths++; if (by && by !== a) by.kills++; this.tell({ t: 'sc', l: [...this.actors.values()].map((q) => [q.id, q.kills, q.deaths]) }); if (by && by.kills >= WIN && !this.over && !this.creative) { this.tell({ t: 'win', id: by.id }); this.winFx(by); } } this.ui.scores();
     if (by?.ai && Math.random() < 0.55) this.after(0.6, () => { if (!by.dead) this.emote(by, ['Dance', 'Floss', 'Dab', 'Cheer', 'Laugh', 'Wave', 'T-Pose'][(Math.random() * 7) | 0]); });
   }
@@ -211,7 +213,7 @@ export class Game {
   winFx(a) { this.over = 10; this.ui.win(a?.name ?? 'Nobody', a === this.me); this.audio.play('level'); if (a) { for (let i = 0; i < 8; i++) this.after(i * 0.5, () => { const c = a.center, h = [[1, 0.3, 0.2], [0.3, 0.9, 1], [1, 0.85, 0.2], [0.7, 0.3, 1]][i % 4]; for (let k = 0; k < 40; k++) { const q = Math.random() * 6.28, p = Math.random() * 3.14; this.fx.glow(c.x, c.y + 7, c.z, Math.sin(p) * Math.cos(q) * 8, Math.cos(p) * 8, Math.sin(p) * Math.sin(q) * 8, h, 0.4, 1.3, -6, 0.95); } this.fx.light(c.x, c.y + 7, c.z, h.map((v) => v * 6), 20, 0.5); this.audio.play('boom', { x: c.x, y: c.y + 20, z: c.z }, 0.4); }); if (a.mine && !a.dead) this.emote(a, 'Dance'); } }
   revive(a, p) {
     this.corpses.push({ ch: a.ch, t: 9 }); while (this.corpses.length > 7) this.corpses.shift().ch.dispose(); a.ch.setItem(null); if (a.ch.tag) { this.scene.remove(a.ch.tag); a.ch.tag = null; }
-    a.ch = a.makeChar(); if (a === this.me && a.ch.tag) a.ch.hideTag = true; a.heldKey = null; a.dead = false; a.ragT = 0; a.hp = a.maxHp; a.protect = 2.5; a.burn = a.venom = a.slow = a.stun = 0; a.buffs = {}; a.pos.copy(p); a.vel.set(0, 0, 0); if (a.tgt) a.tgt.p.copy(p); const h = a.held, ar = a.armour; a.held = null; a.setHeld(h); a.setArmour(ar);
+    a.ch = a.makeChar(); if (a === this.me && a.ch.tag) a.ch.hideTag = true; a.heldKey = null; a.dead = false; a.ragT = 0; a.hp = a.maxHp; a.protect = 2.5; a.burn = a.venom = a.slow = a.stun = 0; a.hist = []; a.buffs = {}; a.pos.copy(p); a.vel.set(0, 0, 0); if (a.tgt) a.tgt.p.copy(p); const h = a.held, ar = a.armour; a.held = null; a.setHeld(h); a.setArmour(ar);
     this.fx.ring(p.x, p.y + 0.1, p.z, 2.4, [0.4, 0.9, 1]); for (let i = 0; i < 24; i++) { const q = Math.random() * 6.28; this.fx.glow(p.x + Math.cos(q) * 0.6, p.y, p.z + Math.sin(q) * 0.6, 0, 2 + Math.random() * 3, 0, [0.3, 0.8, 1], 0.14, 0.8); } this.audio.play('warp', p);
   }
   respawn(a) { this.place(a); if (a.ai) this.initBot(a); else if (a === this.me && !this.creative) { this.kit(); a.setArmour([...this.arm]); this.curKey = '?'; this.select(0); } const p = a.pos.clone(); this.tell({ t: 'spawn', id: a.id, p: p.toArray().map(r2) }); this.revive(a, p); this.sendGear(a); }
@@ -250,7 +252,7 @@ export class Game {
       case 'bolt': { const q = vec(m.q); this.fx.bolt(p, q, m.c === 1 ? [0.75, 0.3, 1] : [0.55, 0.78, 1], num(m.l, 0, 1, 0.2)); this.audio.play(m.a === 'thunder' ? 'thunder' : 'zap', q); if (m.a === 'thunder') { this.fx.shake = Math.max(this.fx.shake, 0.4 / (1 + q.distanceTo(this.me.pos) * 0.05)); this.R.fx.flash = Math.max(this.R.fx.flash, 0.22 / (1 + q.distanceTo(this.me.pos) * 0.05)); } break; }
       case 'dash': for (let i = 0; i < 16; i++) { const q = vec(m.q), t = i / 16; this.fx.glow(lerp(p.x, q.x, t), lerp(p.y, q.y, t) + Math.random(), lerp(p.z, q.z, t), 0, 0.5, 0, c, 0.3, 0.45); } this.audio.play('swing', p); break;
       case 'warp': for (let i = 0; i < 30; i++) this.fx.glow(p.x, p.y + Math.random() * 1.8, p.z, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 5, [0.2, 1, 0.75], 0.18, 0.6); this.audio.play('warp', p); break;
-      case 'zone': this.addZone(String(m.z), p, num(m.s, 0, 12, 3), num(m.d, 0, 12, 4)); break;
+      case 'zone': this.addZone(String(m.z), p, num(m.s, 0, 12, 3), num(m.d, 0, 12, 4), null, null, { v: Array.isArray(m.v) ? [num(m.v[0], -20, 20), num(m.v[1], -20, 20)] : null, id: m.id | 0 }); break;
       case 'breath': { const q = vec(m.v, 1); for (let i = 0; i < 60; i++) { const s = 8 + Math.random() * 14; this.fx.glow(p.x, p.y - 0.2, p.z, q.x * s + (Math.random() - 0.5) * 7, q.y * s + (Math.random() - 0.5) * 4, q.z * s + (Math.random() - 0.5) * 7, [1, 0.3 + Math.random() * 0.4, 0.06], 0.5, 0.5, 0, 0.95); } this.fx.light(p.x + q.x * 3, p.y, p.z + q.z * 3, [9, 3.5, 0.8], 13, 0.6); this.audio.play('fire', p); break; }
       case 'petals': for (let i = 0; i < 50; i++) { const a = Math.random() * 6.28, r = Math.random() * 4; this.fx.glow(p.x + Math.cos(a) * r, p.y + Math.random() * 0.4, p.z + Math.sin(a) * r, Math.cos(a + 1.6) * 2, 1.5 + Math.random() * 2, Math.sin(a + 1.6) * 2, i % 4 ? [1, 0.4, 0.72] : [1, 0.85, 0.4], 0.16, 1.3); } break;
       case 'vortex': this.addVortex(p, null); break; case 'flare': for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.28; this.fx.glow(p.x + Math.cos(a) * 0.5, p.y + 0.4, p.z + Math.sin(a) * 0.5, Math.cos(a) * 11, Math.random() * 3, Math.sin(a) * 11, [1, 0.4 + Math.random() * 0.3, 0.08], 0.5, 0.55, 0, 0.94); } this.fx.light(p.x, p.y + 1, p.z, [9, 3.5, 0.8], 14, 0.6); this.audio.play('fire', p); break;
@@ -276,14 +278,14 @@ export class Game {
     const w = this.world, p = a.pos, v = a.vel; if (!w.loaded(p.x, p.z)) { v.set(0, 0, 0); return; }
     const at = (y) => w.get(Math.floor(p.x), Math.floor(y), Math.floor(p.z)), feet = at(p.y + 0.1), mid = at(p.y + 0.9), wet = feet === B.water || mid === B.water, lava = feet === B.lava || mid === B.lava; a.sneak = i.sneak && !a.fly && !wet; a.h = a.sneak ? 1.5 : 1.8;
     if (!a.sneak && !w.free(p.x, p.y + 0.02, p.z, 0.29, 1.75) && w.free(p.x, p.y + 0.02, p.z, 0.29, 1.45)) { a.sneak = true; a.h = 1.5; }
-    a.climb = BLOCKS[feet]?.climb || BLOCKS[mid]?.climb; a.swim = (wet || lava) && mid !== 0 && !a.ground; if (wet && !a.wasWet && v.y < -4) { this.audio.play('splash', p); this.fx.sparks(p.x, p.y + 0.5, p.z, [0.3, 0.5, 0.7], 20, 4, 0.12); } a.wasWet = wet;
+    a.climb = BLOCKS[feet]?.climb || BLOCKS[mid]?.climb || (a.hitWall && (i.x || i.z) && !a.fly && a.sumE('spider') > 0); a.swim = (wet || lava) && mid !== 0 && !a.ground; if (wet && !a.wasWet && v.y < -4) { this.audio.play('splash', p); this.fx.sparks(p.x, p.y + 0.5, p.z, [0.3, 0.5, 0.7], 20, 4, 0.12); } a.wasWet = wet;
     let sp = (a.sneak ? 1.9 : i.sprint ? 6.7 : 4.7) * a.speed; if (wet || lava) sp *= lava ? 0.4 : 0.72; if (a.fly) sp = i.sprint ? 22 : 11; if (a.stun > 0) sp = 0;
     const gs = BLOCKS[at(p.y - 0.3)], ac = (a.fly ? 9 : a.ground ? (gs?.slip ? 2.2 : 13) : wet ? 5 : 2.6) * (a.kbT > 0 ? 0.25 : 1), l = Math.hypot(i.x, i.z) || 1, k = 1 - Math.exp(-ac * dt), wx = l > 0.01 ? (i.x / Math.max(1, l)) * sp : 0, wz = l > 0.01 ? (i.z / Math.max(1, l)) * sp : 0;
     if (a.ground || a.fly || wet || i.x || i.z) { const fast = !a.ground && Math.hypot(v.x, v.z) > sp * 1.15 ? 0.25 : 1; v.x += (wx - v.x) * k * fast; v.z += (wz - v.z) * k * fast; } a.kbT = Math.max(0, (a.kbT ?? 0) - dt);
     if (a.fly) v.y += ((i.jump ? 10 : i.sneak ? -10 : 0) - v.y) * k; else if (a.climb) { v.y = i.jump || a.hitWall ? 4 : i.sneak ? -3.4 : Math.max(v.y - 20 * dt, -1.2); } else if (wet || lava) { v.y += (i.jump ? 15 : i.sneak ? -12 : -4) * dt; v.y *= Math.exp(-2.6 * dt); if (i.jump && a.hitWall) v.y = 6; } else v.y -= 27 * dt;
     v.y = Math.max(v.y, -58); const jv = 8.8 + (a.buffs.jump > 0 ? 3.6 : 0);
     if (a.ground) a.jumps = 0; if (i.jump && !a.fly && a.stun <= 0) { if (a.ground && !wet) { v.y = jv; a.ground = false; if (i.sprint) { v.x *= 1.12; v.z *= 1.12; } a.jl = 0.1; } else if (!a.jh && !wet && !a.climb && a.jl <= 0 && !(a === this.me && this.creative) && a.jumps < 1 + a.sumE('leap')) { a.jumps++; v.y = jv * 0.95; if (i.x || i.z) { v.x += (wx - v.x) * 0.6; v.z += (wz - v.z) * 0.6; } this.airJump(a); this.tell({ t: 'dj', id: a.id }); } } a.jh = i.jump; a.jl = Math.max(0, (a.jl ?? 0) - dt);
-    if (a.buffs.feather > 0 && !a.fly && v.y < -6 && !a.slamming) v.y = -6; this.glide(a, i, dt);
+    if (a.buffs.feather > 0 && !a.fly && v.y < -6 && !a.slamming) v.y = -6; this.glide(a, i, dt); this.jet(a, i, dt);
     const was = a.ground, fall = v.y, ox = p.x, oz = p.z; a.stepped = 0;
     moveBody(w, a, dt); if (a.sneak && was && !a.ground && v.y <= 0) { const nx = p.x, nz = p.z, sup = (x, z) => !w.free(x, p.y - 0.6, z, 0.28, 0.5); if (!sup(nx, nz)) { if (sup(nx, oz)) p.z = oz; else if (sup(ox, nz)) p.x = ox; else { p.x = ox; p.z = oz; } v.x = v.z = 0; } }
     if (a === this.me && a.stepped) this.stepY = (this.stepY ?? 0) - a.stepped;
@@ -293,10 +295,10 @@ export class Game {
     if (a.ground && !wet) { a.stepD += Math.hypot(p.x - ox, p.z - oz); if (a.stepD > 2.1) { a.stepD = 0; if (!a.sneak) { this.audio.play('step:' + (gs?.snd ?? 'stone'), p, a === this.me ? 0.6 : 0.8); if (i.sprint && gs?.id) for (let q = 0; q < 2; q++) this.fx.cube(p.x, p.y + 0.05, p.z, (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 2, this.fx.color(gs.id), 0.05, 0.5); } } }
   }
   airJump(a) { const p = a.pos; a.ch.fl = 0; this.fx.ring(p.x, p.y, p.z, 1.3, [0.5, 0.9, 1], 0.3); for (let k = 0; k < 10; k++) { const q = k * 0.628; this.fx.glow(p.x, p.y + 0.05, p.z, Math.cos(q) * 3, -1, Math.sin(q) * 3, [0.6, 0.85, 1], 0.16, 0.35); } this.audio.play('pad', p, 0.4); }
-  landed(a, f) { const m = a.slamming; if (m) return; const ff = a.sumE('feather') * 0.3, d = (f - 15) * 3.6 * Math.max(0, 1 - ff); if (a.noFall > 0 || d < 1 || (a === this.me && this.creative)) return; this.hurt(a, null, d, V(0, 0, 0), { true: 1, w: 'fall' }); this.audio.play('thud', a.pos); if (f > 21 && !a.dead) this.rag(a, V(a.vel.x, 2, a.vel.z), 1.3, 0.1); }
+  landed(a, f) { const m = a.slamming; if (m) return; if (a.sumE('feather')) { if (f > 13) { const r = Math.min(6, 2 + f * 0.13); for (const [b] of this.actorsNear(a.pos, r + 1, a)) { const v = b.center.sub(a.center).setY(0).normalize().multiplyScalar(9); v.y = 8; this.hit(a, b, Math.min(45, f * 1.3), v, { rag: 1, w: a.held?.id ?? '', proj: 1 }); } this.fxAll({ k: 'ring', p: [a.pos.x, a.pos.y + 0.1, a.pos.z], s: r, c: [1, 0.6, 0.25], a: 'boom' }); if (a === this.me) this.fx.shake = 0.6; } return; } const d = (f - 15) * 3.6; if (a.noFall > 0 || d < 1 || (a === this.me && this.creative)) return; this.hurt(a, null, d, V(0, 0, 0), { true: 1, w: 'fall' }); this.audio.play('thud', a.pos); if (f > 21 && !a.dead) this.rag(a, V(a.vel.x, 2, a.vel.z), 1.3, 0.1); }
   hazards(a, dt) {
     const w = this.world, p = a.pos, c = a.center, id = w.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z)), un = w.get(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z)); a.hz = (a.hz ?? 0) - dt; if (id === B.water) a.burn = 0;
-    if (a.hz <= 0) { a.hz = 0.5; if (id === B.lava) { a.burn = 4; this.hurt(a, null, 9, V(), { true: 1, w: 'lava' }); } else if (BLOCKS[un]?.hurt && !a.sneak && un !== B.lava) this.hurt(a, null, BLOCKS[un].hurt * 2, V(), { true: 1 }); if (a.burn > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 2.2, V(), { true: 1, w: 'fire', thorn: 1, proj: 1 }); if (p.y < -12) { a.protect = 0; this.hurt(a, null, 999, V(), { true: 1, w: 'void' }); } if (a.venom > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 1.9, V(), { true: 1, w: 'venom', thorn: 1, proj: 1 }); const rg = a.sumE('regen') + (a.buffs.regen > 0 ? 5 : 0); if (rg) this.heal(a, rg * 0.6); if (a.lastHitT <= 0) this.heal(a, 1.1); }
+    if (a.hz <= 0) { a.hz = 0.5; if (id === B.lava) { a.burn = 4; this.hurt(a, null, 9, V(), { true: 1, w: 'lava' }); } else if (BLOCKS[un]?.hurt && !a.sneak && un !== B.lava) this.hurt(a, null, BLOCKS[un].hurt * 2, V(), { true: 1 }); if (a.burn > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 2.2, V(), { true: 1, w: 'fire', thorn: 1, proj: 1 }); if (p.y < -12) { a.protect = 0; this.hurt(a, null, 999, V(), { true: 1, w: 'void' }); } if (a.venom > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 1.9, V(), { true: 1, w: 'venom', thorn: 1, proj: 1 }); if (!a.dead) this.armourTick(a); const rg = a.sumE('regen') * 2 + (a.buffs.regen > 0 ? 5 : 0); if (rg) this.heal(a, rg * 0.6); if (a.lastHitT <= 0) this.heal(a, 1.1); }
   }
 
   /** Simulation tick for everything in the world. */
@@ -310,7 +312,7 @@ export class Game {
     this.netTick(dt);
   }
   updateActor(a, dt) {
-    a.lastHitT = Math.max(0, a.lastHitT - dt); for (const k of ['burn', 'venom', 'slow', 'stun']) if (a[k] > 0) a[k] -= dt; for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] -= dt; for (const k in a.cds) if (a.cds[k] > 0) a.cds[k] -= dt; if (a.mine && a.protect > 0) a.protect -= dt; if (a.mine) a.inv = a.buffs.ghost > 0 && !a.dead; if (a !== this.me) a.ch.visible = !a.inv;
+    a.lastHitT = Math.max(0, a.lastHitT - dt); for (const k of ['burn', 'venom', 'slow', 'stun']) if (a[k] > 0) a[k] -= dt; for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] -= dt; for (const k in a.cds) if (a.cds[k] > 0) a.cds[k] -= dt; if (a.mine && a.protect > 0) a.protect -= dt; if (a.mine) a.inv = (a.buffs.ghost > 0 || (a.sneak && a.sumE('shade') > 0)) && !a.dead; if (a !== this.me) a.ch.visible = !a.inv;
     const rg = a.ch.rag, wl = this.world.loaded(a.pos.x, a.pos.z);
     if (rg) {
       if (wl) rg.update(dt, this.world, { corpse: a.dead, flail: !a.dead && !rg.contact && rg.age > 0.25, thud: (x, y, z, v) => { this.audio.play('thud', { x, y, z }, clamp(v / 22, 0.1, 0.8)); if (v > 12 && a.mine && !a.dead) { a.thud = Math.max(a.thud ?? 0, v); } } });

@@ -15,7 +15,7 @@ export const bots = {
   /** Bots begin with the same kit as players and only get better gear by finding it. Skill is a personality that also drifts while they play. */
   initBot(a, keep) {
     const D = this.cfg.diff ?? 1; a.persona ??= { base: [0.05, 0.18, 0.45][D] + R() * [0.25, 0.37, 0.45][D], brave: 0.2 + R() * 0.8, seed: R() * 100 };
-    a.ai = { bag: starterKit(), armour: [null, null, null, null], weapons: [null, null], goal: null, goalT: 0, target: null, think: R(), atk: 0, strafe: 1, strafeT: 0, stuck: 0, dig: 0, lx: 0, lz: 0, angry: 0, eat: 0, react: 0, ab: 8 + R() * 8, wall: 0, calm: 5 + R() * 12, formT: 0, lapse: 0, lapseT: 4 + R() * 6, equipT: 0, skill: a.persona.base };
+    a.ai = { bag: [...starterKit(), mk('coin', 8 + ((R() * 24) | 0))], armour: [null, null, null, null], weapons: [null, null], goal: null, goalT: 0, target: null, think: R(), atk: 0, strafe: 1, strafeT: 0, stuck: 0, dig: 0, lx: 0, lz: 0, angry: 0, eat: 0, react: 0, ab: 8 + R() * 8, wall: 0, calm: 5 + R() * 12, formT: 0, lapse: 0, lapseT: 4 + R() * 6, equipT: 0, skill: a.persona.base };
     if (keep) { if (a.held) a.ai.bag.push(a.held); a.ai.armour = [...a.armour]; } this.botEquip(a); a.hp = a.maxHp;
   },
   /** Put on the best things in the bag. */

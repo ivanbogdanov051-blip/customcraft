@@ -1,21 +1,35 @@
 // Second weapon batch: new abilities, bombs, and fire or poison fields. Mixed into Game.
 import * as THREE from '../lib/three.module.min.js';
 import { B, SOLID } from './blocks.js';
-import { ITEMS, RAR, mk, stat } from './items.js';
+import { ITEMS, RAR, mk, stat, ench, rgb } from './items.js';
 import { clamp } from './noise.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 1) => (Math.random() - 0.5) * 2 * a, UP = V(0, 1, 0);
-const ZONE = { fire: [1, 0.42, 0.08], venom: [0.35, 1, 0.12] };
+const ZONE = { fire: [1, 0.42, 0.08], venom: [0.35, 1, 0.12], wind: [0.75, 0.85, 0.95], orbit: [0.5, 0.8, 1] };
 
 export const arsenal = {
   // ---- fields that stay on the ground ----
-  zone(k, p, r, dur, by, it) { this.addZone(k, p, r, dur, by, it); this.tell({ t: 'fx', k: 'zone', z: k, p: p.toArray().map((v) => +v.toFixed(2)), s: r, d: dur }); },
-  addZone(k, p, r, dur, by = null, it = null) { if (!Object.hasOwn(ZONE, k)) return; this.zones ??= []; if (this.zones.length > 24) this.zones.shift(); this.zones.push({ k, p: p.clone(), r, dur, by, it, t: 0, n: 0 }); this.audio.play(k === 'fire' ? 'fire' : 'splash', p); },
+  /** x: {v: [x, z] drift speed, id: actor it follows, dmg}. */
+  zone(k, p, r, dur, by, it, x = {}) { this.addZone(k, p, r, dur, by, it, x); this.tell({ t: 'fx', k: 'zone', z: k, p: p.toArray().map((v) => +v.toFixed(2)), s: r, d: dur, v: x.v, id: x.id }); },
+  addZone(k, p, r, dur, by = null, it = null, x = {}) { if (!Object.hasOwn(ZONE, k)) return; this.zones ??= []; if (this.zones.length > 24) this.zones.shift(); this.zones.push({ k, p: p.clone(), r, dur, by, it, ...x, t: 0, n: 0 }); if (!x.hush) this.audio.play({ fire: 'fire', venom: 'splash', wind: 'vortex', orbit: 'swing' }[k], p); },
+  /** Nothing solid between two points. */
+  clear(p, q) { const d = q.clone().sub(p), l = d.length(); return !this.world.raycast(p, d.divideScalar(l || 1), l - 0.3); },
   updateZones(dt) {
     if (!this.zones?.length) return; for (const z of this.zones) {
-      z.t += dt; const { p, r } = z, c = ZONE[z.k], n = dt * 26 * r * 0.5 * this.fx.scale; for (let i = 0; i < n || (i < n + 1 && Math.random() < n % 1); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r; this.fx.glow(p.x + Math.cos(a) * d, p.y + 0.1 + Math.random() * 0.3, p.z + Math.sin(a) * d, rnd(0.4), z.k === 'fire' ? 1.5 + Math.random() * 2 : 0.3 + Math.random() * 0.6, rnd(0.4), c, z.k === 'fire' ? 0.4 : 0.55, z.k === 'fire' ? 0.5 : 1); } this.fx.extra?.push({ x: p.x, y: p.y + 0.8, z: p.z, c: c.map((v) => v * 3), r: r * 2.2 });
+      z.t += dt; if (z.k === 'wind' || z.k === 'orbit') { this.swirl(z, dt); continue; }
+      const { p, r } = z, c = ZONE[z.k], n = dt * 26 * r * 0.5 * this.fx.scale; for (let i = 0; i < n || (i < n + 1 && Math.random() < n % 1); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r; this.fx.glow(p.x + Math.cos(a) * d, p.y + 0.1 + Math.random() * 0.3, p.z + Math.sin(a) * d, rnd(0.4), z.k === 'fire' ? 1.5 + Math.random() * 2 : 0.3 + Math.random() * 0.6, rnd(0.4), c, z.k === 'fire' ? 0.4 : 0.55, z.k === 'fire' ? 0.5 : 1); } this.fx.extra?.push({ x: p.x, y: p.y + 0.8, z: p.z, c: c.map((v) => v * 3), r: r * 2.2 });
       if (z.by && (z.n -= dt) <= 0) { z.n = 0.5; for (const [b] of this.actorsNear(V(p.x, p.y + 0.9, p.z), r + 0.6, z.by)) this.hit(z.by, b, z.k === 'fire' ? 3 : 2, V(), { w: z.it?.id ?? '', proj: 1, ...(z.k === 'fire' ? { fire: 1.6 } : { venom: 2.5, frost: 0.6 }) }); }
     } this.zones = this.zones.filter((z) => z.t < z.dur);
+  },
+  /** Tornadoes and orbiting blades. */
+  swirl(z, dt) {
+    const { p, r, by } = z, c = ZONE[z.k], R = () => Math.random(); if (z.k === 'wind') {
+      if (z.v) { p.x += z.v[0] * dt; p.z += z.v[1] * dt; } const f = this.floor(p); if (f !== null) p.y += (f - p.y) * Math.min(1, dt * 8); for (let i = 0; i < 9; i++) { const h = R() * 6, g = z.t * 9 + h * 1.3 + i * 2.1, w = 0.5 + h * 0.34; this.fx.glow(p.x + Math.cos(g) * w, p.y + h, p.z + Math.sin(g) * w, -Math.sin(g) * 8, 1.5, Math.cos(g) * 8, c, 0.34, 0.32); } for (const k of this.corpses) { const h = k.ch.rag?.hips; if (h && h.distanceTo(p) < 5) k.ch.rag.push((p.x - h.x) * dt * 14, 40 * dt, (p.z - h.z) * dt * 14); }
+      if (by && (z.n -= dt) <= 0) { z.n = 0.25; for (const [b] of this.actorsNear(V(p.x, p.y + 2, p.z), r + 1, by)) { const q = b.center, v = V((p.x - q.x) * 2 - (q.z - p.z) * 1.5, q.y - p.y < 5 ? 5 : -1, (p.z - q.z) * 2 + (q.x - p.x) * 1.5); if (b.ch.rag && !by.bot) { if (b.mine) this.impulse(b, v, 1); else this.tell({ t: 'imp', id: b.id, k: v.toArray(), s: 1 }); this.hit(by, b, z.dmg * 0.25, V(), { w: z.it.id, proj: 1 }); } else this.hit(by, b, z.dmg * 0.3, v, { rag: 1, w: z.it.id, proj: 1 }); } }
+    } else {
+      const a = this.actors.get(z.id); if (!a || a.dead) { z.t = z.dur; return; } p.copy(a.center); for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) { const g = z.t * 6 - k * 0.1 + i * 2.094; this.fx.glow(p.x + Math.cos(g) * r, p.y + 0.15 + Math.sin(g * 2) * 0.15, p.z + Math.sin(g) * r, 0, 0, 0, c, 0.5 - k * 0.12, 0.09); } this.fx.extra?.push({ x: p.x, y: p.y, z: p.z, c: c.map((v) => v * 2), r: 6 });
+      if (by && (z.n -= dt) <= 0) { z.n = 0.35; for (const [b] of this.actorsNear(p, r + 0.9, by)) { const v = b.center.sub(p).setY(0).normalize().multiplyScalar(5); v.y = 2.5; this.hit(by, b, z.dmg, v, { w: z.it.id, proj: 1 }); } }
+    }
   },
   /** Ground height under a point, for effects that hug the floor. */
   floor(p) { let y = Math.floor(p.y + 1.5); for (let i = 0; i < 7; i++, y--) if (SOLID[this.world.get(Math.floor(p.x), y, Math.floor(p.z))]) return y + 1; return null; },
@@ -51,8 +65,38 @@ export const arsenal = {
       case 'cloud': { const p = at(26), f = this.floor(p); if (f !== null) p.y = f; this.zone('venom', p, 4 + R * 0.25, 5.5, a, it); this.swing(a, 'cast', 0.4, false); break; }
       case 'bloom': this.heal(a, 30 + R * 8); a.buffs.regen = Math.max(a.buffs.regen ?? 0, 5); a.burn = a.venom = a.slow = 0; for (const [b] of this.actorsNear(a.center, 5.5, a)) this.strike(a, b, it, s.dmg * 0.8 * pw, 13, { proj: 1 }); ring(5.5, [1, 0.45, 0.75], 'ench'); this.fxAll({ k: 'petals', p: a.pos.toArray() }); this.swing(a, 'cast', 0.4, false); break;
       case 'meteor': { const p = at(50); ring(4.5, [1, 0.5, 0.15], 'horn', p); for (let i = 0; i < 4 + R; i++) this.after(0.35 + i * 0.22, () => { const t = this.actorsNear(p, 7, a)[0], q = i % 2 && t ? t[0].center : p.clone().add(V(rnd(4), 0, rnd(4))), s0 = V(q.x + 7, q.y + 30, q.z + rnd(5)); this.fire(a, 'comet', s0, q.sub(s0).normalize().multiplyScalar(44), { it, dmg: s.dmg * 1.5 * pw, kb: 14, aoe: 3.4, c, quiet: i % 2 }); }); this.swing(a, 'cast', 0.45, false); break; }
+      case 'orbit': this.zone('orbit', a.center, 2.5, 5, a, it, { id: a.id, dmg: s.dmg * 0.45 * pw }); break;
+      case 'tornado': { this.swing(a, 'cast', 0.4, false); this.zone('wind', a.pos.clone().addScaledVector(flat, 2.5), 3, 4, a, it, { v: [flat.x * 7, flat.z * 7], dmg: s.dmg * 1.3 * pw }); break; }
+      case 'timestop': this.swing(a, 'cast', 0.4, false); for (const [b] of this.actorsNear(a.center, 8 + R * 0.5, a)) this.hit(a, b, s.dmg * 0.4, V(), { stun: 2 + R * 0.1, frost: 2.4, w: it.id, proj: 1 }); for (const q of [3, 6, 9]) ring(q, [0.7, 0.8, 1], q === 3 ? 'warp' : ''); if (a === this.me) this.R.fx.flash = 0.4; break;
+      case 'overload': for (const k of ['power', 'speed']) a.buffs[k] = Math.max(a.buffs[k] ?? 0, 7); ring(3, [1, 0.3, 0.2], 'horn'); this.fxAll({ k: 'flare', p: a.pos.toArray() }); break;
+      case 'bubble': a.protect = Math.max(a.protect, 2.5 + R * 0.15); ring(2.2, [0.4, 0.9, 1], 'pad'); ring(1.4, [0.4, 0.9, 1]); break;
+      case 'rewind': { const h = a.hist?.[0]; if (!h) return false; const hp = Math.max(a.hp, Math.min(a.maxHp, h.hp)); this.warp(a, h.p); a.hp = hp; a.burn = a.venom = a.slow = 0; a.hist = []; ring(2.5, [0.7, 0.5, 1], 'ench'); break; }
       default: return false;
     } return true;
+  },
+
+  // ---- enchantments on armour ----
+  /** Before damage lands. Returns true if the hit is cancelled. */
+  armourSaves(a, by, d, o) {
+    if (o.true || !by || by === a || d < 2) return false; const E = (k) => a.sumE(k), now = this.now ?? 0, c = a.center;
+    const dg = E('dodge'); if (dg && !a.ch.rag && Math.random() < Math.min(0.5, dg * 0.1)) for (let i = 0; i < 8; i++) { const g = Math.random() * 6.28, r = 2.5 + Math.random() * 2.5, x = a.pos.x + Math.cos(g) * r, z = a.pos.z + Math.sin(g) * r, f = this.floor(V(x, a.pos.y + 0.5, z)); if (f !== null && this.world.free(x, f + 0.02, z)) { this.warp(a, V(x, f + 0.05, z)); if (a === this.me) this.ui.toast('Dodged!'); return true; } }
+    const w = E('ward'); if (w && !((a.wardT ?? 0) > now)) { a.wardT = now + Math.max(4, 15 - w * 3); this.fxAll({ k: 'ring', p: [c.x, c.y, c.z], s: 1.8, c: [0.3, 0.65, 1], a: 'pad' }); this.fxAll({ k: 'ring', p: [c.x, c.y + 0.7, c.z], s: 1.2, c: [0.3, 0.65, 1] }); return true; }
+    const cl = E('cloak'); if (cl && !o.thorn && !((a.cloakT ?? 0) > now)) { a.cloakT = now + 1.5; const p = by.center; this.fxAll({ k: 'bolt', p: [p.x, p.y + 20, p.z], q: p.toArray(), l: 0.3, a: 'thunder' }); this.hit(a, by, 8 + Math.min(4, cl) * 6, V(0, 4, 0), { thorn: 1, proj: 1, stun: 0.35 }); }
+    if (!o.proj && a.armour.some((i) => ITEMS[i?.id]?.mat === 'sapphire')) this.hit(a, by, 0.5, V(), { thorn: 1, proj: 1, frost: 1.6 }); return false;
+  },
+  /** Second Life. Returns true if the actor was saved. */
+  cheatDeath(a, w) {
+    const l = a.sumE('life'), now = this.now ?? 0; if (!l || (a.lifeT ?? 0) > now || w === 'void') return false; a.lifeT = now + Math.max(30, 110 - l * 25); a.hp = a.maxHp * 0.4; a.protect = 1.5; a.burn = a.venom = 0; const c = a.center; this.fxAll({ k: 'ring', p: c.toArray(), s: 6, c: [1, 0.8, 0.25], a: 'level' }); this.fxAll({ k: 'flare', p: a.pos.toArray() });
+    for (const [b] of this.actorsNear(c, 5.5, a)) { const v = b.center.sub(c).setY(0).normalize().multiplyScalar(18); v.y = 9; this.hit(a, b, 10, v, { rag: 1.4, thorn: 1, proj: 1 }); } if (a === this.me) this.ui.toast('Second Life saved you!'); return true;
+  },
+  /** Twice a second for everyone this computer controls. */
+  armourTick(a) {
+    const au = a.sumE('aura'); if (au) { for (const [b] of this.actorsNear(a.center, 2.2 + Math.min(4, au) * 0.6, a)) this.hit(a, b, 2, V(), { fire: 1.5, proj: 1, thorn: 1 }); if (this.actorsNear(a.center, 9, a).length) for (let i = 0; i < 10; i++) { const g = Math.random() * 6.28, r = 2.2 + au * 0.5; this.fx.glow(a.pos.x + Math.cos(g) * r, a.pos.y + 0.2, a.pos.z + Math.sin(g) * r, 0, 2, 0, [1, 0.42, 0.08], 0.3, 0.5); } }
+    if (a.sumE('trail') && a.ground && !a.sneak && Math.hypot(a.vel.x, a.vel.z) > 5.6) this.zone('fire', a.pos.clone(), 0.8, 1.8, a, null, { hush: 1 }); (a.hist ??= []).push({ p: a.pos.clone(), hp: a.hp }); if (a.hist.length > 8) a.hist.shift();
+  },
+  /** Jetpack: hold jump in the air. */
+  jet(a, i, dt) {
+    const j = a.sumE('jet'); if (!j) return; if (a.ground) { a.fuel = 0.5 + Math.min(4, j) * 0.7; return; } if (!i.jump || a.fly || a.swim || a.jl > 0 || !(a.fuel > 0) || a.vel.y > 7.5) return; a.fuel -= dt; a.vel.y += 62 * dt; a.noFall = Math.max(a.noFall ?? 0, 0.3); for (let k = 0; k < 2; k++) this.fx.glow(a.pos.x + rnd(0.15), a.pos.y + 0.7, a.pos.z + rnd(0.15), rnd(1), -7, rnd(1), [1, 0.5 + Math.random() * 0.3, 0.1], 0.3, 0.3); if (Math.random() < dt * 9) this.audio.play('fire', a.pos, 0.4);
   },
 
   /** Does a raised shield face the attacker? */
