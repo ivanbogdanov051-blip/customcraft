@@ -48,12 +48,19 @@ export const player = {
   select(k) { if (k !== this.sel) { this.drawT = 0; this.mine = null; this.eatT = 0; this.release(); this.vmDrop = 0.35; } this.sel = k; const i = this.cur, key = i ? i.id + i.r + JSON.stringify(i.e ?? 0) : ''; if (key !== this.curKey) { this.curKey = key; this.me.setHeld(i ? { ...i, n: 1 } : null); this.sendGear(this.me); this.setVm(i); } this.ui.dirty(); },
   setVm(i) { const g = this.vmA.grp; if (this.vmItem) { g.remove(this.vmItem); this.vmItem.material.dispose(); } this.vmItem = null; if (!i) return; const m = itemMesh(i); Object.assign(m.userData.u, { ...vmEnv(), uEnt: this.vmA.u.uEnt }); m.frustumCulled = false; this.vmItem = m; g.add(m); this.vmDrop = 0.35; },
 
+  /** Throw an item well clear of you. It will not fly straight back. */
+  toss(i) {
+    const a = this.me; if (!i || a.dead) return; this.tossed = (this.tossed ?? []).filter((q) => q.until > this.now); this.tossed.push({ id: i.id, r: i.r, until: this.now + 3 });
+    this.dropItem(i, a.eye.addScaledVector(a.dir, 0.5), a.dir.multiplyScalar(9).add(V(0, 2.5, 0))); this.swing(a, 'punch', 0.25, false); this.vmGo(); this.audio.play('swing', null, 0.5);
+  },
+  throwHeld(all) { const i = this.cur; if (!i || this.me.dead) return; const n = all ? i.n : 1, one = { ...i, n }; i.n -= n; if (!i.n) this.inv[this.sel] = null; this.select(this.sel); this.toss(one); if (!this.cur) this.qT = 0; },
+
   // ---- input ----
   key(c, down) {
     if (down) this.keys.add(c); else { this.keys.delete(c); return; } const a = this.me, n = c.match(/^Digit([1-9])$/); if (n) return this.select(+n[1] - 1);
     switch (c) {
       case 'KeyV': case 'F5': this.camMode = (this.camMode + 1) % 3; break; case 'KeyR': if (!a.dead) { if (a.ch.rag) a.ragT = Math.min(a.ragT, 0.05); else this.rag(a, V(a.dir.x * 4, 2.5, a.dir.z * 4), 1.2, 0.8); } break;
-      case 'KeyQ': { const i = this.cur; if (!i || a.dead) break; const all = this.keys.has('ControlLeft'), one = { ...i, n: all ? i.n : 1 }; i.n -= one.n; if (!i.n) this.inv[this.sel] = null; this.select(this.sel); this.dropItem(one, a.eye.addScaledVector(a.dir, 0.5), a.dir.multiplyScalar(7).add(V(0, 2, 0))); break; }
+      case 'KeyQ': this.qT = this.now; this.throwHeld(this.keys.has('ControlLeft')); break;
       case 'KeyB': if (isBlock(this.cur)) { this.shape = (this.shape + 1) % SHAPES.length; this.ui.toast(`Build shape: ${SHAPES[this.shape]}`); this.audio.play('ui'); } else this.ui.toast('Hold a block to change the build shape'); break;
       case 'BracketLeft': case 'KeyZ': this.size = Math.max(2, this.size - 1); this.ui.dirty(); break; case 'BracketRight': case 'KeyX': this.size = Math.min(14, this.size + 1); this.ui.dirty(); break; case 'KeyU': this.undoBuild(); break;
       case 'KeyF': if (a.dead || a.ch.rag) break; if (!this.useAbility()) this.audio.play('deny'); break; case 'Space': if (a.dead) this.wantRespawn = true; if (this.creative) { if (this.now - (this.spT ?? 0) < 0.3) { a.fly = !a.fly; this.spT = 0; } else this.spT = this.now; } break;
@@ -65,6 +72,7 @@ export const player = {
 
   controlMe(a, dt) {
     const K = this.keys, T = this.stick, on = this.active(), f = on ? (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0) - (T?.y ?? 0) : 0, s = on ? (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0) + (T?.x ?? 0) : 0, sy = Math.sin(a.yaw), cy = Math.cos(a.yaw); if (K.has('KeyW') && (K.has('ShiftLeft') || this.set.autorun)) this.spr = true; if (T?.run || (T && T.y < -0.5 && this.set.autorun)) this.spr = true; if (!(K.has('KeyW') || (T && T.y < -0.5 && (T.run || this.spr))) || a.sneak) this.spr = false;
+    if (on && this.qT && K.has('KeyQ') && this.now - this.qT > 0.35) { this.qT = 0; this.throwHeld(true); } // hold Q: the whole stack
     const busy = this.eatT > 0 || this.drawT > 0; this.move(a, { x: -sy * f + cy * s, z: -cy * f - sy * s, jump: on && K.has('Space'), sprint: this.spr && !busy, sneak: on && (K.has('ControlLeft') || K.has('KeyC')) }, dt); if (a.fly && a.ground) a.fly = false; if (!this.creative) a.fly = false;
     if (this.stepY) this.stepY *= Math.exp(-dt * 14); this.ui.death(false); this.atkT -= dt; this.useT -= dt; this.placeT -= dt; if (!on || a.stun > 0) { this.mine = null; this.crack.visible = false; if (this.drawT > 0) { this.drawT = 0; a.draw = 0; } return; }
     const i = this.cur, d = ITEMS[i?.id], st = stat(i), L = this.btn[0], Rb = this.btn[2], e = a.eye, dir = a.dir, h = this.aim = this.world.raycast(e, dir, this.creative ? 9 : 5.2);

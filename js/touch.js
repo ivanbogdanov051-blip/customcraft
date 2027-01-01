@@ -13,7 +13,7 @@ export const touch = {
     // item slots answer to taps: tap = pick up or place, long press = half a stack
     const m = $('modal'); let s = null; m.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; s = { x: t.clientX, y: t.clientY, t: performance.now() }; }, { passive: true });
     m.addEventListener('touchend', (e) => {
-      const t = e.changedTouches[0]; if (!s || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 12) return; const n = e.target.closest?.('.slot') ?? (e.target === m ? m : null); if (!n?.onmousedown) return; e.preventDefault(); ui.mx = t.clientX; ui.my = t.clientY;
+      const t = e.changedTouches[0]; if (!s || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 12) return; const n = e.target.closest?.('.slot,.bin') ?? (e.target === m ? m : null); if (!n?.onmousedown) return; e.preventDefault(); ui.mx = t.clientX; ui.my = t.clientY;
       const held = performance.now() - s.t > 380; n.onmousedown({ button: held ? 2 : 0, shiftKey: false, target: n, clientX: t.clientX, clientY: t.clientY, preventDefault() {} }); if (n !== m && !ui.cursor) n.onmouseenter?.();
     }, { passive: false });
   },
@@ -29,8 +29,8 @@ export const touch = {
     const key = (c) => [(g) => g.key(c, true), (g) => g.key(c, false)], tap = (c) => (g) => { g.key(c, true); g.key(c, false); }, more = (f) => (g, b) => { $('tmore').hidden = true; f(g, b); };
     const t = el('div', { id: 'touch' }, el('div', { id: 'tpad' }), el('div', { id: 'stick' }, el('i')),
       B('thit', 'Hit', ...press(0), true), B('tuse', 'Use', ...press(2), true), B('tjump', 'Jump', ...key('Space')), B('tskill', 'Skill', (g) => g.key('KeyF', true), (g) => g.key('KeyF', false)), B('tsneak', 'Sneak', (g, b) => { const n = !g.keys.has('KeyC'); g.key('KeyC', n); b.classList.toggle('on', n); }),
-      el('div', { id: 'ttop' }, B('tbag', 'Bag', () => this.open(() => this.ui.open('inv'))), B('tchat', 'Chat', null, () => this.open(() => { $('chatin').hidden = false; $('chatin').focus(); })), B('tdots', 'More', () => { $('tmore').hidden = !$('tmore').hidden; }), B('tmenu', 'Menu', () => this.open(() => this.pause()))),
-      el('div', { id: 'tmore', hidden: true }, B('', 'Emotes', more(() => this.open(() => this.ui.wheel(true)))), B('', 'Camera', more(tap('KeyV'))), B('', 'Flop', more(tap('KeyR'))), B('', 'Drop item', more(tap('KeyQ'))), B('', 'Scores', more(() => { const b = $('board'); this.ui.board(b.hidden); setTimeout(() => this.ui.board(false), 4000); }))),
+      el('div', { id: 'ttop' }, B('tdrop', 'Drop', ...key('KeyQ')), B('tbag', 'Bag', () => this.open(() => this.ui.open('inv'))), B('tchat', 'Chat', null, () => this.open(() => { $('chatin').hidden = false; $('chatin').focus(); })), B('tdots', 'More', () => { $('tmore').hidden = !$('tmore').hidden; }), B('tmenu', 'Menu', () => this.open(() => this.pause()))),
+      el('div', { id: 'tmore', hidden: true }, B('', 'Emotes', more(() => this.open(() => this.ui.wheel(true)))), B('', 'Camera', more(tap('KeyV'))), B('', 'Flop', more(tap('KeyR'))), B('', 'Scores', more(() => { const b = $('board'); this.ui.board(b.hidden); setTimeout(() => this.ui.board(false), 4000); }))),
       el('div', { id: 'tbuild' }, B('', 'Shape', tap('KeyB')), B('', 'Smaller', tap('KeyZ')), B('', 'Bigger', tap('KeyX')), B('', 'Undo', tap('KeyU'))));
     $('hud').prepend(t); t.addEventListener('contextmenu', (e) => e.preventDefault()); t.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
     [...$('hotbar').children].forEach((s, k) => s.addEventListener('pointerdown', (e) => { if (this.on && this.game) { e.preventDefault(); this.game.select(k); } })); $('chatin').addEventListener('blur', () => { if (this.on) setTimeout(() => ($('chatin').hidden = true), 120); });
