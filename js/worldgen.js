@@ -4,10 +4,10 @@ import { B, CH, WH, SEA, OPAQUE, CRATES } from './blocks.js';
 
 export const BIOMES = [
   'Ocean', 'Beach', 'Plains', 'Forest', 'Cherry Grove', 'Birch Woods', 'Snowy Tundra', 'Frozen Taiga', 'Desert',
-  'Badlands', 'Jungle', 'Savanna', 'Swamp', 'Volcanic Wastes', 'Glowshroom Glade', 'Mountains', 'Frozen Peaks', 'The Arena',
+  'Badlands', 'Jungle', 'Savanna', 'Swamp', 'Volcanic Wastes', 'Glowshroom Glade', 'Mountains', 'Frozen Peaks', 'The Arena', 'Calm Meadows',
 ];
 export const BI = Object.fromEntries(BIOMES.map((n, i) => [n.replace(/^The /, '').split(' ').pop().toLowerCase(), i]));
-const [OCEAN, BEACH, PLAINS, FOREST, CHERRY, BIRCH, TUNDRA, TAIGA, DESERT, BADLANDS, JUNGLE, SAVANNA, SWAMP, VOLCANO, GLADE, MOUNTAIN, PEAKS, ARENA] = BIOMES.map((_, i) => i);
+const [OCEAN, BEACH, PLAINS, FOREST, CHERRY, BIRCH, TUNDRA, TAIGA, DESERT, BADLANDS, JUNGLE, SAVANNA, SWAMP, VOLCANO, GLADE, MOUNTAIN, PEAKS, ARENA, MEADOW] = BIOMES.map((_, i) => i);
 
 const ARENA_H = 48, ARENA_R = 19, REGION = 88;
 export const idx = (x, y, z) => (y << 8) | (z << 4) | x;
@@ -18,6 +18,7 @@ export class Gen {
     const s = (n) => new Simplex(hash3(this.seed, n, 7, 3));
     this.cont = s(1); this.temp = s(2); this.hum = s(3); this.weird = s(4); this.hill = s(5); this.mnt = s(6);
     this.cavA = s(7); this.cavB = s(8); this.cavC = s(9); this.det = s(10); this.river = s(11);
+    const q = rand3(this.seed, 4, 71, 9) * 6.283; this.home = [Math.round(Math.cos(q) * 145), Math.round(Math.sin(q) * 145)]; // one meadow is always close to the start
     this.cache = new Map();
   }
 
@@ -60,6 +61,9 @@ export class Gen {
     const rv = Math.abs(this.river.fbm(x / 380, z / 380, 3));
     const rw = smooth(0.045, 0.012, rv) * near * land * (1 - vol) * (1 - smooth(20, 40, mh));
     if (rw > 0) h = lerp(h, Math.min(h, SEA - 4), rw);
+    // calm, completely flat land for houses and fights
+    const fl = Math.max(smooth(0.2, 0.36, this.cont.n2(x / 330 + 700, z / 330 + 40)) * smooth(0.5, 1, land) * smooth(70, 130, d), smooth(92, 58, Math.hypot(x - this.home[0], z - this.home[1]) + this.det.n2(x / 40, z / 40) * 7));
+    h = lerp(h, 46, smooth(0, 0.9, fl)); if (fl > 0.3) crater = 0;
     // arena plateau in the middle of the map
     const ar = smooth(ARENA_R + 26, ARENA_R + 3, d);
     h = lerp(h, ARENA_H, ar);
@@ -67,6 +71,7 @@ export class Gen {
 
     let b;
     if (d < ARENA_R) b = ARENA;
+    else if (fl > 0.86) b = MEADOW;
     else if (h < SEA - 1 && rw < 0.5) b = OCEAN;
     else if (vol > 0.5) b = VOLCANO;
     else if (mh > 20 || h > 80) b = h > 76 || temp < -0.15 ? PEAKS : MOUNTAIN;
@@ -78,7 +83,7 @@ export class Gen {
     else if (weird > 0.2 && hum > -0.1) b = GLADE;
     else if (hum > -0.1) b = weird > 0.06 ? BIRCH : FOREST;
     else b = PLAINS;
-    c = { h, b, temp, hum, weird, crater, mh, rw };
+    c = { h, b, temp, hum, weird, crater, mh: fl > 0.86 ? 0 : mh, rw: fl > 0.86 ? 0 : rw };
     this.cache.set(key, c);
     return c;
   }
@@ -90,6 +95,7 @@ export class Gen {
     if (c.b === CHERRY) { r = 132; g = 186; b = 92; }
     if (c.b === GLADE) { r = 66; g = 150; b = 128; }
     if (c.b === SAVANNA) { r = 184; g = 170; b = 82; }
+    if (c.b === MEADOW) { r = 128; g = 190; b = 84; }
     return [r, g, b];
   }
 
@@ -151,7 +157,7 @@ export class Gen {
     const seed = this.seed;
     for (let z = 0; z < CH; z++) for (let x = 0; x < CH; x++) {
       const c = cols[z * 16 + x], wx = ox + x, wz = oz + z;
-      const wet = c.h < SEA + 2 || c.b === ARENA || c.crater, top = wet ? c.h - 7 : c.h;
+      const wet = c.h < SEA + 2 || c.b === ARENA || c.b === MEADOW || c.crater, top = wet ? c.h - 7 : c.h;
       const lx = x >> 2, lz = z >> 2, fx = (x & 3) / 4, fz = (z & 3) / 4;
       const samp = (F, y) => {
         const ly = y >> 2, fy = (y & 3) / 4, i = (ly * nx + lz) * nx + lx;
@@ -177,7 +183,7 @@ export class Gen {
           else if (cryst) { if (r < 0.35) data[i] = B.geode; if (r < 0.07) data[up] = B.crystal_bud; }
           else if (y < 16 && r < 0.18) data[i] = B.magma;
           else if (r < 0.008) data[up] = B.glowshroom;
-          else if (r < 0.012 && y > 12) data[up] = this.crateAt(wx, y + 1, wz);
+          else if (r < 0.0086 && y > 12) data[up] = this.crateAt(wx, y + 1, wz);
         } else if (data[i - 256] === 0 && y > 12) {
           if (cryst && r < 0.3) data[i] = B.geode;
           else if (lush && r < 0.5) { data[i] = B.moss; if (r < 0.03) data[i - 256] = B.shroom_cap; }
@@ -207,18 +213,18 @@ export class Gen {
     vein(3, B.gravel, 10, 60, 22);
   }
 
-  /** Which rarity a placed crate gets. Good spots (towers, dungeons, islands) start at Rare. */
-  crateAt(x, y, z, good) { let r = rand3(this.seed ^ 0x5bd1e9, x, y, z); const w = good ? [0, 0, 0.44, 0.33, 0.18, 0.05] : [0.44, 0.3, 0.16, 0.07, 0.025, 0.005]; for (let i = 0; i < 6; i++) if ((r -= w[i]) < 0) return CRATES[i]; return CRATES[good ? 2 : 0]; }
+  /** Which rarity a placed crate gets. Good spots (towers, dungeons, islands) start at Uncommon. */
+  crateAt(x, y, z, good) { let r = rand3(this.seed ^ 0x5bd1e9, x, y, z); const w = good ? [0, 0.52, 0.33, 0.11, 0.033, 0.007] : [0.64, 0.25, 0.085, 0.02, 0.004, 0.001]; for (let i = 0; i < 6; i++) if ((r -= w[i]) < 0) return CRATES[i]; return CRATES[good ? 1 : 0]; }
   islands(data, ox, oz) {
     for (let z = 0; z < CH; z++) for (let x = 0; x < CH; x++) {
       const wx = ox + x, wz = oz + z;
       if (Math.hypot(wx, wz) < 60) continue;
       const n = this.weird.n2(wx / 46 + 300, wz / 46) - 0.66 + this.det.n2(wx / 12, wz / 12) * 0.05;
-      if (n <= 0 || this.column(wx, wz).h > 72) continue;
+      if (n <= 0 || this.column(wx, wz).h > 72 || this.column(wx, wz).b === MEADOW) continue;
       const base = 96, up = Math.round(Math.min(n * 16, 3)), dn = Math.round(n * 60 + this.det.n2(wx / 5, wz / 5) * 2);
       for (let y = base - dn; y <= base + up; y++) data[idx(x, y, z)] = y === base + up ? B.grass : y > base + up - 3 ? B.dirt : B.stone;
       const r = rand3(this.seed, wx, 77, wz);
-      if (n > 0.1 && r < 0.006) data[idx(x, base + up + 1, z)] = this.crateAt(wx, base + up + 1, wz, true);
+      if (n > 0.1 && r < 0.0015) data[idx(x, base + up + 1, z)] = this.crateAt(wx, base + up + 1, wz, true);
       else if (r < 0.3) data[idx(x, base + up + 1, z)] = r < 0.03 ? B.flower_blue : B.tallgrass;
     }
   }
@@ -245,7 +251,7 @@ export class Gen {
       if (c.h < SEA || Math.hypot(x, z) < ARENA_R + 6) continue;
       // keep trees apart
       const q = hash3(seed, x, 32, z), v = (q & 255) / 255, v2 = ((q >> 8) & 255) / 255;
-      const P = { [PLAINS]: 0.0022, [FOREST]: 0.024, [CHERRY]: 0.014, [BIRCH]: 0.02, [TUNDRA]: 0.001, [TAIGA]: 0.02, [JUNGLE]: 0.03, [SAVANNA]: 0.004, [SWAMP]: 0.011, [GLADE]: 0.012, [MOUNTAIN]: 0.005, [DESERT]: 0.006, [BADLANDS]: 0.002, [VOLCANO]: 0.003 }[c.b] ?? 0;
+      const P = { [MEADOW]: 0.0005, [PLAINS]: 0.0022, [FOREST]: 0.024, [CHERRY]: 0.014, [BIRCH]: 0.02, [TUNDRA]: 0.001, [TAIGA]: 0.02, [JUNGLE]: 0.03, [SAVANNA]: 0.004, [SWAMP]: 0.011, [GLADE]: 0.012, [MOUNTAIN]: 0.005, [DESERT]: 0.006, [BADLANDS]: 0.002, [VOLCANO]: 0.003 }[c.b] ?? 0;
       if (r > P) continue;
       // caves may have eaten the ground below
       const lx = x - ox, lz = z - oz;
@@ -326,7 +332,7 @@ export class Gen {
       if (data[u] !== 0) { if (data[u] === B.water && c.h === SEA - 1 && (c.b === SWAMP || c.b === BEACH) && rand3(this.seed, ox + x, 41, oz + z) < 0.1) { data[u] = B.reeds; data[u + 256] = B.reeds; } continue; }
       const r = rand3(this.seed, ox + x, 40, oz + z), f = this.det.n2((ox + x) / 22, (oz + z) / 22);
       if (g === B.grass) {
-        const dens = c.b === JUNGLE ? 0.45 : c.b === PLAINS || c.b === SAVANNA ? 0.3 : 0.2;
+        const dens = c.b === MEADOW ? 0.05 : c.b === JUNGLE ? 0.45 : c.b === PLAINS || c.b === SAVANNA ? 0.3 : 0.2;
         if (f > 0.35 && r < 0.13) data[u] = r < 0.045 ? B.flower_red : r < 0.09 ? B.flower_yellow : B.flower_blue;
         else if (r < 0.006) data[u] = B.berrybush;
         else if (r < dens) data[u] = r < dens * 0.25 ? B.fern : B.tallgrass;
@@ -344,7 +350,7 @@ export class Gen {
     if (q() > 0.82) return null;
     const x = Math.floor((rx + 0.2 + q() * 0.6) * REGION), z = Math.floor((rz + 0.2 + q() * 0.6) * REGION);
     if (Math.hypot(x, z) < 50) return null;
-    const c = this.column(x, z), t = q();
+    const c = this.column(x, z), t = q(); if (c.b === MEADOW) return null;
     let type;
     if (t < 0.28) type = 'dungeon';
     else if (c.h < SEA + 1) type = c.b === OCEAN ? 'rig' : 'dungeon';
@@ -386,10 +392,9 @@ export class Gen {
     for (const [x, z] of [[9, 9], [-9, 9], [9, -9], [-9, -9]]) {
       for (let y = 1; y < 6; y++) set(x, H + y, z, B.marble);
       set(x, H + 6, z, B.lamp);
-      set(x + Math.sign(x) * -2, H + 1, z, B.crate);
     }
     for (const [x, z] of [[13, 0], [-13, 0], [0, 13], [0, -13]]) set(x, H, z, B.jumppad);
-    set(0, H + 1, 0, B.goldcrate); set(-2, H + 1, 0, B.enchanter); set(2, H + 1, 0, B.forge); set(0, H + 1, 2, B.workbench);
+    set(-2, H + 1, 0, B.enchanter); set(2, H + 1, 0, B.forge); set(0, H + 1, 2, B.workbench);
   }
 
   tower(s, set, box, r) {
@@ -409,7 +414,7 @@ export class Gen {
       }
     }
     box(x - 1, y + 1, z - 5, x, y + 3, z - 4, 0);
-    for (let k = 6; k < h; k += 6) { set(x - 2, y + k + 1, z - 2, B.crate); set(x + 1, y + k + 1, z - 3, B.torch); }
+    for (let k = 6; k < h; k += 6) { set(x + 1, y + k + 1, z - 3, B.torch); }
     set(x - 3, y + 2, z, B.torch); set(x, y + (h - h % 6) + 1, z, B.goldcrate);
   }
 
@@ -420,7 +425,7 @@ export class Gen {
     box(x - 1, y + 1, z - R, x + 1, y + 3, z - 4, 0);
     box(x - 4, y, z - 4, x + 4, y, z + 4, B.terra_red); set(x, y, z, B.neon_amber);
     for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { set(x + a, y + 1, z + b, B.sandstone); set(x + a, y + 2, z + b, B.lamp); }
-    set(x, y + 1, z + 2, B.goldcrate); set(x - 2, y + 1, z + 3, B.crate); set(x + 2, y + 1, z + 3, B.crate); set(x, y + 1, z - 1, B.enchanter);
+    set(x, y + 1, z + 2, B.goldcrate);  set(x, y + 1, z - 1, B.enchanter);
   }
 
   dungeon(s, set, box, r) {
@@ -430,7 +435,7 @@ export class Gen {
     for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { box(x + a, y, z + b, x + a, y + 5, z + b, B.stonebrick); set(x + a, y + 3, z + b, B.neon_magenta); }
     for (const [a, b] of [[-7, 0], [7, 0], [0, -7], [0, 7]]) box(x + a, y, z + b, x + a, y + 2, z + b, 0);
     box(x - 1, y - 1, z - 1, x + 1, y - 1, z + 1, B.obsidian);
-    set(x, y, z, B.goldcrate); set(x - 5, y, z - 5, B.crate); set(x + 5, y, z + 5, B.crate); set(x + 5, y, z - 5, B.forge);
+    set(x, y, z, B.goldcrate);  set(x + 5, y, z - 5, B.forge);
   }
 
   shrine(s, set, box) {
@@ -446,7 +451,7 @@ export class Gen {
     const { x, z } = s, y = SEA + 4;
     for (const [a, b] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) box(x + a, s.y - 2, z + b, x + a, y, z + b, B.oak_log);
     box(x - 6, y, z - 6, x + 6, y, z + 6, B.oak_planks); box(x - 2, y + 1, z - 2, x + 2, y + 4, z + 2, B.birch_planks); box(x - 1, y + 1, z - 1, x + 1, y + 3, z + 1, 0);
-    box(x, y + 1, z - 2, x, y + 2, z - 2, 0); set(x + 1, y + 1, z + 1, B.goldcrate); set(x - 5, y + 1, z, B.crate);
+    box(x, y + 1, z - 2, x, y + 2, z - 2, 0); set(x + 1, y + 1, z + 1, B.goldcrate);
     for (const a of [-6, 6]) { set(x + a, y + 1, z + 6, B.torch); set(x + a, y + 1, z - 6, B.torch); }
     box(x - 7, SEA - 3, z, x - 7, y, z, B.scaffold);
   }
@@ -457,7 +462,7 @@ export class Gen {
     const roof = style === CHERRY || style === TAIGA ? 'rooftile' : 'brick';
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * 6.28 + r(), d = 12 + r() * 10, hx = Math.round(s.x + Math.cos(a) * d), hz = Math.round(s.z + Math.sin(a) * d);
-      const w = 3 + (r() * 2 | 0), l = 3 + (r() * 2 | 0), H = 4 + (r() * 2 | 0), gold = r() < 0.15, c = this.column(hx, hz), y = c.h;
+      const w = 3 + (r() * 2 | 0), l = 3 + (r() * 2 | 0), H = 4 + (r() * 2 | 0), gold = r() < 0.05, c = this.column(hx, hz), y = c.h;
       if (y < SEA + 1 || Math.abs(y - s.y) > 12) continue;
       box(hx - w, y - 4, hz - l, hx + w, y, hz + l, B.cobble);
       box(hx - w - 1, y + 1, hz - l - 1, hx + w + 1, y + H + w + 3, hz + l + 1, 0);
@@ -470,7 +475,7 @@ export class Gen {
       }
       box(hx, y + 1, hz - l, hx, y + 2, hz - l, 0);
       for (const e of [-w, w]) box(hx + e, y + 2, hz - 1, hx + e, y + 3, hz + 1, B.glass);
-      set(hx + w - 1, y + 1, hz + l - 1, gold ? B.goldcrate : B.crate); set(hx - w + 1, y + 1, hz + l - 1, k === 0 ? B.workbench : k === 1 ? B.enchanter : k === 2 ? B.forge : B.bookshelf);
+      set(hx + w - 1, y + 1, hz + l - 1, gold ? B.goldcrate : k === 3 ? B.crate : B.bookshelf); set(hx - w + 1, y + 1, hz + l - 1, k === 0 ? B.workbench : k === 1 ? B.enchanter : k === 2 ? B.forge : B.bookshelf);
       set(hx, y + 3, hz + l - 1, B.lamp); set(hx - 1, y + 1, hz - l - 1, B.torch);
     }
     const y = s.y; // well

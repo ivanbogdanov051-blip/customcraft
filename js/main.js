@@ -16,7 +16,7 @@ import { B, BLOCKS } from './blocks.js';
 import { strSeed, clamp, lerp } from './noise.js';
 
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('cc.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('cc.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
-const set = Object.assign({ q: 'auto', rd: 0, fov: 80, sens: 1, vol: 0.7, mus: 0.5, autorun: false, bob: true }, store.get('set', {}));
+const set = Object.assign({ q: 'auto', rd: 0, fov: 80, sens: 1, vol: 0.7, mus: 0.5, autorun: false, bob: true, bright: 1 }, store.get('set', {}));
 const pro = Object.assign({ name: 'Player' + ((Math.random() * 900 + 100) | 0), skin: null, bots: 7, diff: 1, mode: 0 }, store.get('pro', {}));
 const Q = { low: { scale: 0.62, shadow: 1024, shadowR: 38, shadowSkip: 3, bloom: true, rays: false, ssr: false, rd: 5, fx: 0.55 }, medium: { scale: 0.8, shadow: 1536, shadowR: 48, shadowSkip: 2, bloom: true, rays: true, ssr: false, rd: 6, fx: 0.8 }, high: { scale: 1, shadow: 2048, shadowR: 60, shadowSkip: 2, bloom: true, rays: true, ssr: true, rd: 8, fx: 1 }, ultra: { scale: 1, shadow: 4096, shadowR: 76, shadowSkip: 1, bloom: true, rays: true, ssr: true, rd: 11, fx: 1 } };
 const HAZE = { 12: [0.34, 0.42, 0.24, 0.32], 13: [0.5, 0.2, 0.12, 0.42], 14: [0.2, 0.5, 0.56, 0.22], 6: [0.8, 0.88, 0.98, 0.22], 7: [0.75, 0.84, 0.95, 0.16], 16: [0.8, 0.88, 0.98, 0.25], 8: [0.95, 0.78, 0.5, 0.16], 9: [0.95, 0.6, 0.36, 0.14], 10: [0.6, 0.76, 0.56, 0.14], 4: [1, 0.76, 0.84, 0.1] };
@@ -26,8 +26,8 @@ const nextFrame = () => new Promise((r) => (document.hidden ? setTimeout(r, 0) :
 const boot = async (p, m) => { $('bootbar').style.width = p + '%'; $('bootmsg').textContent = m; await nextFrame(); await nextFrame(); };
 
 function guess() { try { const g = R.r.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'), s = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; return /RTX|GTX 1[06-9]|RX \d{4}|Apple M|Arc\b/i.test(s) ? 'high' : /GTX|Radeon Pro|Iris.*Xe|7[68]0M|8[89]0M/i.test(s) ? 'medium' : 'low'; } catch { return 'low'; } }
-function applyQ() { const n = set.q === 'auto' ? guess() : set.q, q = Q[n]; autoScale = 1; R.setQuality(q); rd = set.rd >= 3 ? set.rd : q.rd; fx.scale = q.fx; }
-function apply(k) { store.set('set', set); if (k === 'q' || k === 'rd') applyQ(); if (k === 'vol') audio.setVol(set.vol); if (k === 'mus') audio.music = set.mus; }
+function applyQ() { const n = set.q === 'auto' ? guess() : set.q, q = Q[n]; autoScale = 1; R.setQuality(q); rd = set.rd >= 3 ? set.rd : q.rd; fx.scale = q.fx; R.opt.bright = set.bright; }
+function apply(k) { store.set('set', set); if (k === 'q' || k === 'rd') applyQ(); if (k === 'bright') R.opt.bright = set.bright; if (k === 'vol') audio.setVol(set.vol); if (k === 'mus') audio.music = set.mus; }
 
 async function init() {
   await boot(5, 'Starting the renderer…');

@@ -50,6 +50,6 @@ export const touch = {
   /** Button labels follow what you are holding and looking at. */
   update(g) {
     if (!this.on) return; const i = g.cur, d = ITEMS[i?.id], A = i && abilityOf(i), c = A ? Math.max(0, g.me.cds[A.id] ?? 0) : 0, u = g.aim && BLOCKS[g.aim.id]?.use, put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
-    put('tuse', u === 'crate' ? 'Open' : u ? 'Use' : d?.k === 'block' || d?.k === 'bp' ? 'Build' : d?.k === 'use' ? 'Eat' : d?.k === 'throw' ? 'Throw' : 'Use'); put('thit', d?.draw ? 'Shoot' : d?.k === 'ranged' ? 'Fire' : 'Hit'); put('tskill', c > 0 ? c.toFixed(0) + 's' : 'Skill'); $('tskill').classList.toggle('off', !A || c > 0); $('tbuild').style.display = isBlock(i) ? '' : 'none';
+    put('tuse', u === 'crate' ? 'Open' : u ? 'Use' : d?.k === 'block' || d?.k === 'bp' ? 'Build' : d?.k === 'use' ? 'Eat' : d?.k === 'throw' ? 'Throw' : d?.k === 'armour' ? 'Wear' : 'Use'); put('tsneak', g.me.E.jet ? 'Fly' : 'Sneak'); put('thit', d?.draw ? 'Shoot' : d?.k === 'ranged' ? 'Fire' : 'Hit'); put('tskill', c > 0 ? c.toFixed(0) + 's' : 'Skill'); $('tskill').classList.toggle('off', !A || c > 0); $('tbuild').style.display = isBlock(i) ? '' : 'none';
   },
 };

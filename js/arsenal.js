@@ -5,18 +5,18 @@ import { ITEMS, RAR, mk, stat, ench, rgb } from './items.js';
 import { clamp } from './noise.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 1) => (Math.random() - 0.5) * 2 * a, UP = V(0, 1, 0);
-const ZONE = { fire: [1, 0.42, 0.08], venom: [0.35, 1, 0.12], wind: [0.75, 0.85, 0.95], orbit: [0.5, 0.8, 1] };
+const ZONE = { fire: [1, 0.42, 0.08], venom: [0.35, 1, 0.12], wind: [0.75, 0.85, 0.95], orbit: [0.5, 0.8, 1], sentry: [0.3, 0.85, 1], mine: [1, 0.15, 0.1] };
 
 export const arsenal = {
   // ---- fields that stay on the ground ----
   /** x: {v: [x, z] drift speed, id: actor it follows, dmg}. */
   zone(k, p, r, dur, by, it, x = {}) { this.addZone(k, p, r, dur, by, it, x); this.tell({ t: 'fx', k: 'zone', z: k, p: p.toArray().map((v) => +v.toFixed(2)), s: r, d: dur, v: x.v, id: x.id }); },
-  addZone(k, p, r, dur, by = null, it = null, x = {}) { if (!Object.hasOwn(ZONE, k)) return; this.zones ??= []; if (this.zones.length > 24) this.zones.shift(); this.zones.push({ k, p: p.clone(), r, dur, by, it, ...x, t: 0, n: 0 }); if (!x.hush) this.audio.play({ fire: 'fire', venom: 'splash', wind: 'vortex', orbit: 'swing' }[k], p); },
+  addZone(k, p, r, dur, by = null, it = null, x = {}) { if (!Object.hasOwn(ZONE, k)) return; this.zones ??= []; if (this.zones.length > 24) this.zones.shift(); this.zones.push({ k, p: p.clone(), r, dur, by, it, ...x, t: 0, n: 0 }); if (!x.hush) this.audio.play({ fire: 'fire', venom: 'splash', wind: 'vortex', orbit: 'swing', sentry: 'forge', mine: 'stick' }[k], p); },
   /** Nothing solid between two points. */
   clear(p, q) { const d = q.clone().sub(p), l = d.length(); return !this.world.raycast(p, d.divideScalar(l || 1), l - 0.3); },
   updateZones(dt) {
     if (!this.zones?.length) return; for (const z of this.zones) {
-      z.t += dt; if (z.k === 'wind' || z.k === 'orbit') { this.swirl(z, dt); continue; }
+      z.t += dt; if (z.k === 'wind' || z.k === 'orbit') { this.swirl(z, dt); continue; } if (z.k === 'sentry' || z.k === 'mine') { this.runDevice(z, dt); continue; }
       const { p, r } = z, c = ZONE[z.k], n = dt * 26 * r * 0.5 * this.fx.scale; for (let i = 0; i < n || (i < n + 1 && Math.random() < n % 1); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r; this.fx.glow(p.x + Math.cos(a) * d, p.y + 0.1 + Math.random() * 0.3, p.z + Math.sin(a) * d, rnd(0.4), z.k === 'fire' ? 1.5 + Math.random() * 2 : 0.3 + Math.random() * 0.6, rnd(0.4), c, z.k === 'fire' ? 0.4 : 0.55, z.k === 'fire' ? 0.5 : 1); } this.fx.extra?.push({ x: p.x, y: p.y + 0.8, z: p.z, c: c.map((v) => v * 3), r: r * 2.2 });
       if (z.by && (z.n -= dt) <= 0) { z.n = 0.5; for (const [b] of this.actorsNear(V(p.x, p.y + 0.9, p.z), r + 0.6, z.by)) this.hit(z.by, b, z.k === 'fire' ? 3 : 2, V(), { w: z.it?.id ?? '', proj: 1, ...(z.k === 'fire' ? { fire: 1.6 } : { venom: 2.5, frost: 0.6 }) }); }
     } this.zones = this.zones.filter((z) => z.t < z.dur);
@@ -65,6 +65,7 @@ export const arsenal = {
       case 'cloud': { const p = at(26), f = this.floor(p); if (f !== null) p.y = f; this.zone('venom', p, 4 + R * 0.25, 5.5, a, it); this.swing(a, 'cast', 0.4, false); break; }
       case 'bloom': this.heal(a, 30 + R * 8); a.buffs.regen = Math.max(a.buffs.regen ?? 0, 5); a.burn = a.venom = a.slow = 0; for (const [b] of this.actorsNear(a.center, 5.5, a)) this.strike(a, b, it, s.dmg * 0.8 * pw, 13, { proj: 1 }); ring(5.5, [1, 0.45, 0.75], 'ench'); this.fxAll({ k: 'petals', p: a.pos.toArray() }); this.swing(a, 'cast', 0.4, false); break;
       case 'meteor': { const p = at(50); ring(4.5, [1, 0.5, 0.15], 'horn', p); for (let i = 0; i < 4 + R; i++) this.after(0.35 + i * 0.22, () => { const t = this.actorsNear(p, 7, a)[0], q = i % 2 && t ? t[0].center : p.clone().add(V(rnd(4), 0, rnd(4))), s0 = V(q.x + 7, q.y + 30, q.z + rnd(5)); this.fire(a, 'comet', s0, q.sub(s0).normalize().multiplyScalar(44), { it, dmg: s.dmg * 1.5 * pw, kb: 14, aoe: 3.4, c, quiet: i % 2 }); }); this.swing(a, 'cast', 0.45, false); break; }
+      case 'nuke': this.nuke(a, it, s, at(90), R, pw); this.swing(a, 'recoil', 0.5, false); break;
       case 'orbit': this.zone('orbit', a.center, 2.5, 5, a, it, { id: a.id, dmg: s.dmg * 0.45 * pw }); break;
       case 'tornado': { this.swing(a, 'cast', 0.4, false); this.zone('wind', a.pos.clone().addScaledVector(flat, 2.5), 3, 4, a, it, { v: [flat.x * 7, flat.z * 7], dmg: s.dmg * 1.3 * pw }); break; }
       case 'timestop': this.swing(a, 'cast', 0.4, false); for (const [b] of this.actorsNear(a.center, 8 + R * 0.5, a)) this.hit(a, b, s.dmg * 0.4, V(), { stun: 2 + R * 0.1, frost: 2.4, w: it.id, proj: 1 }); for (const q of [3, 6, 9]) ring(q, [0.7, 0.8, 1], q === 3 ? 'warp' : ''); if (a === this.me) this.R.fx.flash = 0.4; break;
@@ -78,25 +79,33 @@ export const arsenal = {
   // ---- enchantments on armour ----
   /** Before damage lands. Returns true if the hit is cancelled. */
   armourSaves(a, by, d, o) {
-    if (o.true || !by || by === a || d < 2) return false; const E = (k) => a.sumE(k), now = this.now ?? 0, c = a.center;
-    const dg = E('dodge'); if (dg && !a.ch.rag && Math.random() < Math.min(0.5, dg * 0.1)) for (let i = 0; i < 8; i++) { const g = Math.random() * 6.28, r = 2.5 + Math.random() * 2.5, x = a.pos.x + Math.cos(g) * r, z = a.pos.z + Math.sin(g) * r, f = this.floor(V(x, a.pos.y + 0.5, z)); if (f !== null && this.world.free(x, f + 0.02, z)) { this.warp(a, V(x, f + 0.05, z)); if (a === this.me) this.ui.toast('Dodged!'); return true; } }
-    const w = E('ward'); if (w && !((a.wardT ?? 0) > now)) { a.wardT = now + Math.max(4, 15 - w * 3); this.fxAll({ k: 'ring', p: [c.x, c.y, c.z], s: 1.8, c: [0.3, 0.65, 1], a: 'pad' }); this.fxAll({ k: 'ring', p: [c.x, c.y + 0.7, c.z], s: 1.2, c: [0.3, 0.65, 1] }); return true; }
-    const cl = E('cloak'); if (cl && !o.thorn && !((a.cloakT ?? 0) > now)) { a.cloakT = now + 1.5; const p = by.center; this.fxAll({ k: 'bolt', p: [p.x, p.y + 20, p.z], q: p.toArray(), l: 0.3, a: 'thunder' }); this.hit(a, by, 8 + Math.min(4, cl) * 6, V(0, 4, 0), { thorn: 1, proj: 1, stun: 0.35 }); }
-    if (!o.proj && a.armour.some((i) => ITEMS[i?.id]?.mat === 'sapphire')) this.hit(a, by, 0.5, V(), { thorn: 1, proj: 1, frost: 1.6 }); return false;
+    const E = (k) => a.sumE(k), now = this.now ?? 0, c = a.center, foe = by && by !== a && !o.true; if (d < 2 || o.w === 'void') return false; if (foe && a.leapT > now) return true;
+    const pr = foe && !o.thorn && ench(a.held, 'parry'); if (pr && now - (a.swingT ?? -9) < 0.35 && !(a.parryT > now)) { a.parryT = now + 2.5; const p = c.clone().addScaledVector(a.dir, 0.7); this.fxAll({ k: 'ring', p: p.toArray(), s: 1.5, c: [1, 1, 1], a: 'forge' }); const v = by.center.sub(c).setY(0).normalize().multiplyScalar(7); v.y = 3; this.hit(a, by, 2, v, { stun: 0.5 + pr * 0.6, thorn: 1, proj: 1 }); if (a === this.me) { this.ui.toast('Parried!'); this.hitStop = 0.1; } return true; }
+    const w = E('ward'); if (w && d >= 4 && o.w !== 'fire' && o.w !== 'venom' && !(a.wardT > now)) { a.wardT = now + Math.max(4, 15 - w * 3); this.proc(a, 'ward'); this.fxAll({ k: 'ring', p: [c.x, c.y, c.z], s: 1.8, c: [0.3, 0.65, 1], a: 'pad' }); this.fxAll({ k: 'ring', p: [c.x, c.y + 0.7, c.z], s: 1.2, c: [0.3, 0.65, 1] }); return true; }
+    if (!foe) return false; const dg = E('dodge'); if (dg && !o.thorn && Math.random() < Math.min(0.5, dg * 0.12)) { this.proc(a, 'dodge'); for (let i = 0; i < 10; i++) { const g = Math.random() * 6.28, r = 1.5 + Math.random() * 3.5, x = a.pos.x + Math.cos(g) * r, z = a.pos.z + Math.sin(g) * r, f = this.floor(V(x, a.pos.y + 0.5, z)); if (f !== null && this.world.free(x, f + 0.02, z)) { this.warp(a, V(x, f + 0.05, z)); break; } } return true; }
+    const mi = E('mirror'); if (mi && o.proj && !o.thorn && !o.blast && !(a.mirrorT > now)) { a.mirrorT = now + Math.max(2, 10 - mi * 3); this.proc(a, 'mirror'); this.fxAll({ k: 'ring', p: c.toArray(), s: 1.5, c: [0.9, 0.95, 1], a: 'ice' }); const v = by.center.sub(a.eye).normalize(); this.fire(a, 'quarrel', a.eye.addScaledVector(v, 0.8), v.multiplyScalar(70), { it: a.held, dmg: d * 1.2, kb: 6, c: '#ffffff', np: 1 }); return true; }
+    const cl = E('cloak'); if (cl && !o.thorn && !(a.cloakT > now)) { a.cloakT = now + 1.5; this.proc(a, 'cloak'); const p = by.center; this.fxAll({ k: 'bolt', p: [p.x, p.y + 20, p.z], q: p.toArray(), l: 0.3, a: 'thunder' }); this.hit(a, by, 8 + cl * 6, V(0, 4, 0), { thorn: 1, proj: 1, stun: 0.35 }); }
+    if (!o.proj && a.armour.some((i) => ITEMS[i?.id]?.mat === 'sapphire')) this.hit(a, by, 0.5, V(), { thorn: 1, proj: 1, frost: 1.6 }); const th = E('thorn'); if (th && !o.thorn) { this.proc(a, 'thorn'); this.hit(a, by, d * 0.3 * th, V(), { thorn: 1, proj: 1 }); } return false;
   },
   /** Second Life. Returns true if the actor was saved. */
   cheatDeath(a, w) {
-    const l = a.sumE('life'), now = this.now ?? 0; if (!l || (a.lifeT ?? 0) > now || w === 'void') return false; a.lifeT = now + Math.max(30, 110 - l * 25); a.hp = a.maxHp * 0.4; a.protect = 1.5; a.burn = a.venom = 0; const c = a.center; this.fxAll({ k: 'ring', p: c.toArray(), s: 6, c: [1, 0.8, 0.25], a: 'level' }); this.fxAll({ k: 'flare', p: a.pos.toArray() });
+    const l = a.sumE('life'), now = this.now ?? 0; if (!l || (a.lifeT ?? 0) > now || w === 'void') return false; a.lifeT = now + Math.max(30, 110 - l * 25); this.proc(a, 'life'); a.hp = a.maxHp * 0.4; a.protect = 1.5; a.burn = a.venom = 0; const c = a.center; this.fxAll({ k: 'ring', p: c.toArray(), s: 6, c: [1, 0.8, 0.25], a: 'level' }); this.fxAll({ k: 'flare', p: a.pos.toArray() });
     for (const [b] of this.actorsNear(c, 5.5, a)) { const v = b.center.sub(c).setY(0).normalize().multiplyScalar(18); v.y = 9; this.hit(a, b, 10, v, { rag: 1.4, thorn: 1, proj: 1 }); } if (a === this.me) this.ui.toast('Second Life saved you!'); return true;
   },
   /** Twice a second for everyone this computer controls. */
   armourTick(a) {
-    const au = a.sumE('aura'); if (au) { for (const [b] of this.actorsNear(a.center, 2.2 + Math.min(4, au) * 0.6, a)) this.hit(a, b, 2, V(), { fire: 1.5, proj: 1, thorn: 1 }); if (this.actorsNear(a.center, 9, a).length) for (let i = 0; i < 10; i++) { const g = Math.random() * 6.28, r = 2.2 + au * 0.5; this.fx.glow(a.pos.x + Math.cos(g) * r, a.pos.y + 0.2, a.pos.z + Math.sin(g) * r, 0, 2, 0, [1, 0.42, 0.08], 0.3, 0.5); } }
+    this.wisp(a);
+    const au = a.sumE('aura'); if (au) { for (const [b] of this.actorsNear(a.center, 3 + au * 0.8, a)) this.hit(a, b, 2.5, V(), { fire: 1.5, proj: 1, thorn: 1 }); if (this.actorsNear(a.center, 9, a).length) for (let i = 0; i < 10; i++) { const g = Math.random() * 6.28, r = 2.6 + au * 0.8; this.fx.glow(a.pos.x + Math.cos(g) * r, a.pos.y + 0.2, a.pos.z + Math.sin(g) * r, 0, 2, 0, [1, 0.42, 0.08], 0.3, 0.5); } }
     if (a.sumE('trail') && a.ground && !a.sneak && Math.hypot(a.vel.x, a.vel.z) > 5.6) this.zone('fire', a.pos.clone(), 0.8, 1.8, a, null, { hush: 1 }); (a.hist ??= []).push({ p: a.pos.clone(), hp: a.hp }); if (a.hist.length > 8) a.hist.shift();
   },
-  /** Jetpack: hold jump in the air. */
+  fuelMax: (a) => 2 + a.sumE('jet') * 1.5,
+  /** Jetpack: is it on this frame? Sneaking switches it on, except on the ground while looking down. */
+  jetOn(a, i, wet, dt) {
+    if (!a.E.jet) return false; const mx = this.fuelMax(a); a.fuel ??= mx; if (a.ground) a.fuel = Math.min(mx, a.fuel + dt * mx * 0.7); const on = i.sneak && !wet && !a.fly && !a.climb && a.stun <= 0 && !(a.ground && a.pitch < -0.4) && a.fuel > (a.jetting ? 0 : 0.35); if (a.jetting && !on) a.noFall = 4; return on;
+  },
+  /** Fly where you look, with momentum. Jump is the boost. */
   jet(a, i, dt) {
-    const j = a.sumE('jet'); if (!j) return; if (a.ground) { a.fuel = 0.5 + Math.min(4, j) * 0.7; return; } if (!i.jump || a.fly || a.swim || a.jl > 0 || !(a.fuel > 0) || a.vel.y > 7.5) return; a.fuel -= dt; a.vel.y += 62 * dt; a.noFall = Math.max(a.noFall ?? 0, 0.3); for (let k = 0; k < 2; k++) this.fx.glow(a.pos.x + rnd(0.15), a.pos.y + 0.7, a.pos.z + rnd(0.15), rnd(1), -7, rnd(1), [1, 0.5 + Math.random() * 0.3, 0.1], 0.3, 0.3); if (Math.random() < dt * 9) this.audio.play('fire', a.pos, 0.4);
+    if (!a.jetting) return; const d = a.dir, bo = i.jump, sp = (14 + a.sumE('jet') * 1.5) * (bo ? 1.6 : 1), k = 1 - Math.exp(-dt * (bo ? 3.4 : 2.4)), l = Math.hypot(i.x, i.z) || 1, v = a.vel; if (a.ground) { v.y = Math.max(v.y, 6); a.ground = false; } v.y += 27 * dt; v.x += (d.x * sp + (i.x / l) * 4 - v.x) * k; v.y += (d.y * sp + 1.5 - v.y) * k; v.z += (d.z * sp + (i.z / l) * 4 - v.z) * k; a.fuel -= dt * (bo ? 1.7 : 1); a.noFall = Math.max(a.noFall ?? 0, 1); a.jumps = 9;
   },
 
   /** Does a raised shield face the attacker? */

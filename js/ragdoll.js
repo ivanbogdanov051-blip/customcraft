@@ -15,7 +15,8 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3
 
 export class Ragdoll {
   /** mats: world matrices of the 11 body parts; vel: body velocity; imp: extra impulse; at: 0..1 hit height */
-  constructor(mats, vel, imp = null, at = 0.7) {
+  constructor(mats, vel, imp = null, at = 0.7, k = 1) {
+    this.k = k;
     this.p = new Float32Array(N * 3); this.q = new Float32Array(N * 3); this.s = new Float32Array(N * 3); this.age = 0; this.still = 0; this.sleep = false; this.acc = 0; this.stiff = 0;
     const pt = (i, m, x, y, z) => { v1.set(x * PX, y * PX, z * PX).applyMatrix4(mats[m]); this.p.set([v1.x, v1.y, v1.z], i * 3); };
     pt(HEAD, 2, 0, 8, 0); pt(NECK, 2, 0, 0, 0); pt(SHR, 3, 0, 0, 0); pt(SHL, 5, 0, 0, 0); pt(ELR, 4, 0, 0, 0); pt(ELL, 6, 0, 0, 0); pt(HAR, 4, 0, -6, 0); pt(HAL, 6, 0, -6, 0);
@@ -23,7 +24,7 @@ export class Ragdoll {
     this.s.set(this.p); this.q.set(this.p);
     const y0 = Math.min(this.p[FTR * 3 + 1], this.p[FTL * 3 + 1]);
     for (let i = 0; i < N; i++) {
-      const h = (this.p[i * 3 + 1] - y0) / 1.8, w = imp ? 0.35 + 1.1 * Math.max(0, 1 - Math.abs(h - at) * 1.6) : 0, j = () => (Math.random() - 0.5) * 1.6;
+      const h = (this.p[i * 3 + 1] - y0) / (1.8 * k), w = imp ? 0.35 + 1.1 * Math.max(0, 1 - Math.abs(h - at) * 1.6) : 0, j = () => (Math.random() - 0.5) * 1.6;
       this.add(i, vel.x + (imp ? imp.x * w : 0) + j(), vel.y + (imp ? imp.y * (0.6 + w * 0.4) : 0) + j(), vel.z + (imp ? imp.z * w : 0) + j());
     }
   }
@@ -43,7 +44,7 @@ export class Ragdoll {
     while (this.acc >= Ragdoll.H) { this.acc -= Ragdoll.H; this.step(world, o); }
   }
   step(w, o) {
-    const { p, q, s } = this, h = Ragdoll.H, g = (o.gravity ?? 25) * h * h; let move = 0;
+    const { p, q, s, k: K } = this, h = Ragdoll.H, g = (o.gravity ?? 25) * h * h; let move = 0;
     const hp = this.hips, hid = w.get(Math.floor(hp.x), Math.floor(hp.y), Math.floor(hp.z)), wet = hid === B.water || hid === B.lava;
     for (let i = 0; i < N; i++) {
       const j = i * 3, dm = wet ? 0.965 : 0.9985; let vx = (p[j] - q[j]) * dm, vy = (p[j + 1] - q[j + 1]) * dm, vz = (p[j + 2] - q[j + 2]) * dm;
@@ -54,14 +55,14 @@ export class Ragdoll {
     if (o.flail) { const t = this.age * 13; for (const [i, k] of [[HAR, 0], [HAL, 3.1], [FTR, 1.5], [FTL, 4.6]]) { p[i * 3] += Math.sin(t + k) * 0.0035; p[i * 3 + 1] += Math.cos(t + k) * 0.0045; p[i * 3 + 2] += Math.sin(t * 0.8 + k * 2) * 0.0035; } }
     const it = this.stiff ? 10 : 6;
     for (let n = 0; n < it; n++) {
-      for (const [a, b, l] of STICKS) this.stick(a * 3, b * 3, l, MASS[a], MASS[b], false);
-      if (this.pose) for (const [a, b, l] of this.pose) this.stick(a * 3, b * 3, l, 1, 1, false);
-      for (const [a, b, l] of MIN) this.stick(a * 3, b * 3, l, MASS[a], MASS[b], true);
+      for (const [a, b, l] of STICKS) this.stick(a * 3, b * 3, l * K, MASS[a], MASS[b], false);
+      if (this.pose) for (const [a, b, l] of this.pose) this.stick(a * 3, b * 3, l * K, 1, 1, false);
+      for (const [a, b, l] of MIN) this.stick(a * 3, b * 3, l * K, MASS[a], MASS[b], true);
       if (n % 2 === 0) this.limits();
     }
     this.contact = false;
     for (let i = 0; i < N; i++) {
-      const j = i * 3, r = RAD[i]; let hitv = 0;
+      const j = i * 3, r = RAD[i] * K; let hitv = 0;
       if (w.pointSolid(s[j], s[j + 1], s[j + 2])) { s[j + 1] += 0.06; q[j + 1] = p[j + 1] = s[j + 1]; continue; }
       const dx = p[j] - s[j], dy = p[j + 1] - s[j + 1], dz = p[j + 2] - s[j + 2];
       if (dy !== 0 && w.pointSolid(s[j], p[j + 1] + Math.sign(dy) * r, s[j + 2])) {

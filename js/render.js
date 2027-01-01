@@ -10,7 +10,7 @@ export const U = {
   uTime: { value: 0 }, uSun: { value: C(0, 1, 0) }, uTrueSun: { value: C(0, 1, 0) }, uSunCol: { value: C(1, 1, 1) }, uTop: { value: C(0.2, 0.4, 0.8) }, uHor: { value: C(0.7, 0.8, 0.9) },
   uGlow: { value: C(1, 0.8, 0.5) }, uAmb: { value: C(0.5, 0.6, 0.8) }, uNight: { value: 0 }, uFar: { value: 120 }, uCave: { value: 0 }, uFlick: { value: 1 }, uFeet: { value: C(0, 0, 0) },
   uHaze: { value: new THREE.Vector4(0.6, 0.7, 0.8, 0) }, uPL: { value: Array.from({ length: NPL }, () => new THREE.Vector4(0, 0, 0, 1)) }, uPLc: { value: Array.from({ length: NPL }, () => C(0, 0, 0)) },
-  uAlb: { value: null }, uNrm: { value: null }, uUnder: { value: 0 }, uCamP: { value: C(0, 0, 0) },
+  uAlb: { value: null }, uNrm: { value: null }, uUnder: { value: 0 }, uLift: { value: 0.11 }, uCamP: { value: C(0, 0, 0) },
 };
 
 const GLSL_SKY = /* glsl */`
@@ -25,16 +25,16 @@ vec3 applyFog(vec3 col, vec3 wp){
   vec3 v=wp-uCamP; float d=length(v), h=length(v.xz); vec3 dir=v/max(d,.001);
   if(uUnder>.5) return mix(uUnder>1.5?vec3(1.,.22,.02):vec3(.02,.13,.2)*(.15+uAmb), col, exp(-d*(uUnder>1.5?1.4:.075)));
   float low=exp(-max(wp.y-41.,0.)*.07);
-  float f=1.-exp(-d*(.0011+.0022*low+uHaze.a*.011));
-  f=max(f, smoothstep(uFar*.62,uFar*.97,h));
+  float f=1.-exp(-d*(.0004+.0008*low+uHaze.a*.006));
+  f=max(f, smoothstep(uFar*.7,uFar*.98,h));
   return mix(col, skyBase(normalize(vec3(dir.x,max(dir.y,.015),dir.z)))*mix(1.,.015,uCave), f);
 }`;
 const GLSL_LIGHT = /* glsl */`
-uniform vec4 uPL[${NPL}]; uniform vec3 uPLc[${NPL}];
+uniform vec4 uPL[${NPL}]; uniform vec3 uPLc[${NPL}]; uniform float uLift;
 vec3 ambient(vec3 n, vec3 wp, float sky, float blk, float ao){
-  float s=sky*sky*(.35+.65*sky);
-  vec3 a=uAmb*(.68+.32*n.y)*s+uSunCol*.085*s*(.55-.45*n.y);
-  a+=vec3(1.,.56,.25)*pow(blk,2.3)*2.3*uFlick+vec3(.016,.018,.026);
+  float s=sky*(.4+.6*sky);
+  vec3 a=uAmb*(.82+.18*n.y+.05*abs(n.z))*s+uSunCol*.05*s*(.55-.45*n.y);
+  a+=vec3(1.,.56,.25)*pow(blk,1.9)*2.5*uFlick+vec3(1.,1.,1.1)*uLift*(.85+.15*n.y);
   a*=ao;
   for(int i=0;i<${NPL};i++){ vec3 l=uPL[i].xyz-wp; float q=dot(l,l)/(uPL[i].w*uPL[i].w); if(q<1.){ q=1.-q; a+=uPLc[i]*q*q*(.35+.65*max(dot(n,normalize(l)),0.)); } }
   return a;
@@ -78,8 +78,8 @@ export function patch(mat, kind, extra = {}) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWP;${GLSL_SKY}${GLSL_LIGHT}${chunk ? FACE + 'precision highp sampler2DArray;uniform sampler2DArray uAlb,uNrm;varying vec4 vDat;varying vec3 vTx;varying vec3 vTint;varying float vFace;' : 'uniform vec2 uEnt;uniform vec4 uTintC;uniform vec3 uGlowC;varying float vGlow;'}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec3 wn=inverseTransformDirection(normal,viewMatrix), wv=normalize(vWP-uCamP);
-        ${chunk ? 'float SK=vDat.x,BK=vDat.y,AOv=mix(.3,1.,vDat.z);' : 'float SK=uEnt.x,BK=uEnt.y,AOv=1.;'}
-        float sm=smoothstep(.15,.55,SK)*mix(.55,1.,AOv); reflectedLight.directDiffuse*=sm; reflectedLight.directSpecular*=sm;
+        ${chunk ? 'float SK=vDat.x,BK=vDat.y,AOv=mix(.52,1.,vDat.z);' : 'float SK=uEnt.x,BK=uEnt.y,AOv=1.;'}
+        float sm=smoothstep(.15,.55,SK)*mix(.7,1.,AOv); reflectedLight.directDiffuse*=sm; reflectedLight.directSpecular*=sm;
         ${kind === 'cut' ? 'reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*.09*sm*pow(max(dot(wv,uSun),0.),3.);' : ''}
         reflectedLight.indirectDiffuse+=ambient(wn,vWP,SK,BK,AOv)*diffuseColor.rgb;
         float gl=1.-material.roughness; if(gl>.35){ float fr=.05+.95*pow(1.-max(dot(-wv,wn),0.),5.); vec3 rd=reflect(wv,wn); reflectedLight.indirectSpecular+=(skyBase(rd)*SK*SK+ambient(rd,vWP,0.,BK,1.)*.3)*fr*gl*gl; }`)
@@ -215,7 +215,7 @@ export class Renderer {
     this.mUp.blending = THREE.AdditiveBlending; this.mUp.transparent = true;
     this.mRays = mk(`uniform sampler2D t; uniform vec2 sp; uniform float asp; void main(){ vec2 d=(sp-vUv)/36.; vec2 p=vUv+d*fract(sin(dot(vUv,vec2(12.9,78.2)))*43758.5); float s=0.,w=1.; for(int i=0;i<36;i++){ vec4 c=texture2D(t,clamp(p,0.,1.)); float m=step(600.,c.a); vec2 q=(p-sp)*vec2(asp,1.); s+=m*w*exp(-dot(q,q)*7.); w*=.965; p+=d; } gl_FragColor=vec4(vec3(s/36.),1.); }`, { t: T(), sp: { value: new THREE.Vector2() }, asp: { value: 1 } });
     this.mFinal = mk(/* glsl */`uniform sampler2D t,b,ry; uniform vec2 px; uniform float bloom,rays,expo,hurt,flash,low,chroma,frost,sharp,uTime,under; uniform vec3 rc;
-      vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+      vec3 aces(vec3 x){ float m=max(x.r,max(x.g,x.b)); return x*((1.-exp(-m*1.25))/max(m,1e-4)); } // soft shoulder that keeps colours vivid
       vec3 ad;
       vec3 T(vec2 u){ vec3 c=texture2D(t,u).rgb; if(chroma>.001){ vec2 o=(u-.5)*chroma*.03; c.r=texture2D(t,u+o).r; c.b=texture2D(t,u-o).b; } c=aces((c+ad)*expo); return pow(c,vec3(1./2.2)); }
       float L(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
@@ -223,8 +223,8 @@ export class Renderer {
         ad=texture2D(b,u).rgb*bloom+texture2D(ry,u).r*rc*rays;
         vec3 m=T(u); float lm=L(m),a=L(T(u+vec2(-1,-1)*px)),c2=L(T(u+vec2(1,-1)*px)),d=L(T(u+vec2(-1,1)*px)),e=L(T(u+vec2(1,1)*px)); float mn=min(lm,min(min(a,c2),min(d,e))),mx=max(lm,max(max(a,c2),max(d,e)));
         if(mx-mn>max(.04,mx*.1)){ vec2 dir=vec2(-((a+c2)-(d+e)),(a+d)-(c2+e)); float rd=1./(min(abs(dir.x),abs(dir.y))+max((a+c2+d+e)*.03125,.0078)); dir=clamp(dir*rd,-8.,8.)*px; vec3 A=.5*(T(u+dir*(-1./6.))+T(u+dir*(1./6.))), B=A*.5+.25*(T(u-dir*.5)+T(u+dir*.5)); float lb=L(B); m=(lb<mn||lb>mx)?A:B; }
-        m=max(m+(lm-(a+c2+d+e)*.25)*sharp,0.); float g=L(m); m=mix(vec3(g),m,1.12-low*.75); m=mix(m,m*m*(3.-2.*m),.22);
-        vec2 q=(vUv-.5)*vec2(1.,.92); float v=dot(q,q); m*=1.-v*.55; m=mix(m,vec3(.55,.02,.02),clamp(v*2.4*(hurt+low*.45*(.7+.3*sin(uTime*5.))),0.,.85)); m=mix(m,vec3(.75,.92,1.),clamp(v*2.6*frost,0.,.8)); m=mix(m,vec3(1.,.96,.88),flash);
+        m=max(m+(lm-(a+c2+d+e)*.25)*sharp,0.); float g=L(m); m=mix(vec3(g),m,1.16-low*.75);
+        vec2 q=(vUv-.5)*vec2(1.,.92); float v=dot(q,q); m*=1.-v*.12; m=mix(m,vec3(.55,.02,.02),clamp(v*2.4*(hurt+low*.45*(.7+.3*sin(uTime*5.))),0.,.85)); m=mix(m,vec3(.75,.92,1.),clamp(v*2.6*frost,0.,.8)); m=mix(m,vec3(1.,.96,.88),flash);
         m+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; gl_FragColor=vec4(m,1.); }`,
       { t: T(), b: T(), ry: T(), px: { value: new THREE.Vector2() }, bloom: { value: 0.5 }, rays: { value: 0 }, rc: { value: C(1, 1, 1) }, expo: { value: 1 }, hurt: { value: 0 }, flash: { value: 0 }, low: { value: 0 }, chroma: { value: 0 }, frost: { value: 0 }, sharp: { value: 0.3 }, uTime: U.uTime, under: U.uUnder });
   }
@@ -238,13 +238,13 @@ export class Renderer {
     const m3 = (k, x, y, z) => { k.value.set(x, y, z); };
     const l = (n, d, q, i) => lerp(lerp(n[i], d[i], day), q[i], dusk);
     const vec = (n, d, q) => [0, 1, 2].map((i) => l(n, d, q, i));
-    m3(U.uTop, ...vec([0.006, 0.011, 0.034], [0.1, 0.27, 0.72], [0.13, 0.16, 0.4])); m3(U.uHor, ...vec([0.018, 0.032, 0.07], [0.52, 0.7, 0.92], [0.92, 0.44, 0.2]));
-    m3(U.uGlow, ...vec([0, 0, 0], [1.0, 0.88, 0.66], [1.7, 0.68, 0.22])); m3(U.uAmb, ...vec([0.05, 0.075, 0.145], [0.34, 0.45, 0.64], [0.32, 0.28, 0.37]));
+    m3(U.uTop, ...vec([0.014, 0.024, 0.07], [0.17, 0.4, 0.98], [0.2, 0.26, 0.62])); m3(U.uHor, ...vec([0.05, 0.075, 0.15], [0.56, 0.78, 1.05], [1.0, 0.56, 0.32]));
+    m3(U.uGlow, ...vec([0, 0, 0], [1.0, 0.88, 0.66], [1.7, 0.68, 0.22])); m3(U.uAmb, ...vec([0.2, 0.25, 0.42], [0.86, 0.92, 1.0], [0.74, 0.64, 0.7]));
     U.uNight.value = night;
     const moon = e < -0.06, str = moon ? smooth(-0.06, -0.2, e) * 0.34 : smooth(-0.06, 0.14, e), lc = moon ? [0.42, 0.56, 1] : [1, lerp(0.55, 0.93, smooth(0, 0.4, e)), lerp(0.24, 0.8, smooth(0, 0.45, e))];
     U.uSun.value.copy(s); if (moon) U.uSun.value.negate();
     const K = str * (moon ? 1 : 1) * (1 - haze[3] * 0.5); U.uSunCol.value.set(lc[0] * K * 3.4, lc[1] * K * 3.4, lc[2] * K * 3.4);
-    this.sun.color.setRGB(...lc); this.sun.intensity = K * 3.9; this.vmSun.color.copy(this.sun.color); this.vmSun.intensity = K * 3.4;
+    this.sun.color.setRGB(...lc); this.sun.intensity = K * 3.1; this.vmSun.color.copy(this.sun.color); this.vmSun.intensity = K * 2.4;
     const h = U.uHaze.value, k = 1 - Math.exp(-dt * 0.8); h.x += (haze[0] - h.x) * k; h.y += (haze[1] - h.y) * k; h.z += (haze[2] - h.z) * k; h.w += (haze[3] - h.w) * k;
   }
 
@@ -275,7 +275,7 @@ export class Renderer {
     const ray = this.opt.rays && fw > 0.1 && U.uTrueSun.value.y > -0.05 ? smooth(0.1, 0.6, fw) * (1 - U.uCave.value * 0.6) : 0;
     if (ray > 0) { const u = this.mRays.uniforms; u.t.value = this.rt2.texture; u.sp.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.asp.value = this.W / this.H; this.pass(this.mRays, this.rayRT); }
     f.ry.value = this.rayRT.texture; f.rays.value = ray * 0.5; f.rc.value.copy(U.uGlow.value);
-    f.sharp.value = clamp(1.05 - this.opt.scale, 0.15, 0.55); f.t.value = this.rt1.texture; f.px.value.set(1 / this.W, 1 / this.H); f.expo.value = lerp(0.84, 1.5, Math.max(U.uCave.value, U.uNight.value * 0.8));
+    f.sharp.value = clamp(1.05 - this.opt.scale, 0.15, 0.55); f.t.value = this.rt1.texture; f.px.value.set(1 / this.W, 1 / this.H); f.expo.value = lerp(1, 1.25, Math.max(U.uCave.value, U.uNight.value * 0.6)) * (this.opt.bright ?? 1); U.uLift.value = 0.11 * (this.opt.bright ?? 1) ** 2;
     for (const k in this.fx) { f[k].value = this.fx[k]; }
     this.pass(this.mFinal, null);
   }

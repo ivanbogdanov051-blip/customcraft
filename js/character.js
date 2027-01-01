@@ -84,7 +84,8 @@ const q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), ONE = new THREE.Vecto
 export class Character {
   constructor(scene, skinCanvas, name = '', opts = {}) {
     this.scene = scene; this.T = new Float32Array(NJ * 3); this.C = new Float32Array(NJ * 3); this.off = { x: 0, y: 0, flip: 0, spin: 0 }; this.cy = 0; this.cx = 0;
-    this.root = new THREE.Object3D(); this.mid = new THREE.Object3D(); this.root.add(this.mid); this.j = REST.map(() => new THREE.Object3D()); this.j.forEach((o, i) => { const [x, y, z, p] = REST[i]; o.position.set(x * PX, y * PX, z * PX); (p < 0 ? this.mid : this.j[p]).add(o); });
+    this.scale = opts.scale ?? 1; this.S = new THREE.Vector3(1, 1, 1).multiplyScalar(this.scale);
+    this.root = new THREE.Object3D(); this.root.scale.copy(this.S); this.mid = new THREE.Object3D(); this.root.add(this.mid); this.j = REST.map(() => new THREE.Object3D()); this.j.forEach((o, i) => { const [x, y, z, p] = REST[i]; o.position.set(x * PX, y * PX, z * PX); (p < 0 ? this.mid : this.j[p]).add(o); });
     this.bones = PARTS.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
     this.skel = new THREE.Skeleton(this.bones, this.bones.map(() => new THREE.Matrix4()));
     this.u = entUniforms(); this.tex = new THREE.CanvasTexture(skinCanvas); Object.assign(this.tex, { flipY: false, magFilter: THREE.NearestFilter, minFilter: THREE.LinearFilter, generateMipmaps: false, colorSpace: THREE.SRGBColorSpace });
@@ -114,24 +115,24 @@ export class Character {
   land(v) { this.sp.vy -= Math.min(v, 16) * 0.9; }
   playEmote(n) { this.emote = EMOTES[n] ? n : null; this.et = 0; }
   mats() { return this.bones.map((b) => b.matrixWorld); }
-  startRagdoll(vel, imp, at) { if (!this.rag) this.rag = new Ragdoll(this.mats(), vel, imp, at); this.emote = null; return this.rag; }
+  startRagdoll(vel, imp, at) { if (!this.rag) this.rag = new Ragdoll(this.mats(), vel, imp, at, this.scale); this.emote = null; return this.rag; }
   endRagdoll() { if (!this.rag) return; this.P.forEach((p, i) => { this.sP[i].copy(p); this.sQ[i].copy(this.Q[i]); }); const z = v1.set(0, 0, -1).applyQuaternion(this.Q[0]); if (Math.hypot(z.x, z.z) > 0.3) this.bodyYaw = Math.atan2(-z.x, -z.z); this.rag = null; this.blend = 1; }
 
   /** a: {pos, vel, yaw, pitch, ground, sneak, swim, climb, draw, hold, mining, stun} */
   update(dt, a, world, lod = false) {
     this.time += dt; const t = this.time;
-    if (this.rag) { this.rag.parts(this.P, this.Q); this.P.forEach((p, i) => this.bones[i].matrixWorld.compose(p, this.Q[i], ONE)); }
+    if (this.rag) { this.rag.parts(this.P, this.Q); this.P.forEach((p, i) => this.bones[i].matrixWorld.compose(p, this.Q[i], this.S)); }
     else {
       this.animate(dt, a, t); this.root.position.copy(a.pos); this.root.updateMatrixWorld(true);
       if (this.blend > 0) this.blend = Math.max(0, this.blend - dt * 1.9);
       const w = this.blend * this.blend * (3 - 2 * this.blend);
-      for (let i = 0; i < 11; i++) { const m = this.j[i].matrixWorld; m.decompose(this.P[i], this.Q[i], v1); if (w > 0) { this.P[i].lerp(this.sP[i], w); this.Q[i].slerp(this.sQ[i], w); this.bones[i].matrixWorld.compose(this.P[i], this.Q[i], ONE); } else this.bones[i].matrixWorld.copy(m); }
+      for (let i = 0; i < 11; i++) { const m = this.j[i].matrixWorld; m.decompose(this.P[i], this.Q[i], v1); if (w > 0) { this.P[i].lerp(this.sP[i], w); this.Q[i].slerp(this.sQ[i], w); this.bones[i].matrixWorld.compose(this.P[i], this.Q[i], this.S); } else this.bones[i].matrixWorld.copy(m); }
     }
     for (const [m, b] of [[this.item, 4], [this.itemL, 6]]) if (m) { m.matrix.multiplyMatrices(this.bones[b].matrixWorld, m.userData.grip ?? m1.identity()); m.matrixWorldNeedsUpdate = true; m.visible = this.visible; }
     this.mesh.visible = this.visible; if (this.armMesh) this.armMesh.visible = this.visible;
     const h = this.P[2], l = world.light(h.x, h.y, h.z), e = this.u.uEnt.value; e.x += (l[0] - e.x) * Math.min(1, dt * 8); e.y += (l[1] - e.y) * Math.min(1, dt * 8);
     const k = Math.min(1, dt * 9), tc = this.u.uTintC.value; tc.w += (this.tint[3] - tc.w) * k; if (this.tint[3] > 0) tc.set(this.tint[0], this.tint[1], this.tint[2], tc.w);
-    if (this.tag) { this.tag.visible = this.visible && !a.sneak && !this.hideTag; this.tag.position.set(h.x, h.y + 0.85, h.z); }
+    if (this.tag) { this.tag.visible = this.visible && !a.sneak && !this.hideTag; this.tag.position.set(h.x, h.y + 0.85 * this.scale, h.z); }
   }
   flash(r, g, b, k = 0.75) { this.u.uTintC.value.set(r, g, b, k); }
 
@@ -148,6 +149,7 @@ export class Character {
     j('head', clamp(a.pitch, -1.3, 1.3) * 0.75, dy * 0.8, 0); j('chest', clamp(a.pitch, -1, 1) * 0.14 + br * 0.4, dy * 0.2, 0);
     let fast = 14;
     if (a.swim) { const k = s(t * 5); j('hip', -1.15, 0, 0); o.y = -3; j('head', 0.95, dy * 0.5, 0); j('aR', 2.4 + k * 0.8, 0, 0.5 + c(t * 5) * 0.4); j('aL', 2.4 - k * 0.8, 0, -0.5 - c(t * 5) * 0.4); j('lR', s(t * 9) * 0.45, 0, 0.06); j('lL', -s(t * 9) * 0.45, 0, -0.06); j('kR', -0.3 - c(t * 9) * 0.25, 0, 0); j('kL', -0.3 + c(t * 9) * 0.25, 0, 0); }
+    else if (a.jetting) { const k = s(t * 11) * 0.06; j('hip', -1.5 + clamp(a.pitch, -1.2, 1.45), 0, 0); o.y = -1; j('chest', 0.1, 0, 0); j('head', 1.15, 0, 0); j('aR', 2.95 + k, 0, 0.12); j('eR', 0.08, 0, 0); j('aL', -0.25, 0, -0.3 - k); j('eL', 0.2, 0, 0); j('lR', -0.12 + k, 0, 0.05); j('lL', 0.1 - k, 0, -0.05); j('kR', -0.25, 0, 0); j('kL', -0.5, 0, 0); }
     else if (a.climb) { const k = s(t * 7) * clamp(ab(a.vel.y) * 0.5, 0, 1); j('aR', 2.2 + k * 0.5, 0, 0.1); j('aL', 2.2 - k * 0.5, 0, -0.1); j('eR', 0.6, 0, 0); j('eL', 0.6, 0, 0); j('lR', 0.7 - k * 0.5, 0, 0.1); j('lL', 0.7 + k * 0.5, 0, -0.1); j('kR', -1 + k * 0.4, 0, 0); j('kL', -1 - k * 0.4, 0, 0); }
     else if (!a.ground && !a.fly) { const up = clamp(a.vel.y / 8, -1, 1), fl = up < -0.5 ? s(t * 17) * 0.25 * -up : 0; j('lR', 0.75 + up * 0.35, 0, 0.08); j('kR', -1.05 - up * 0.3, 0, 0); j('lL', -0.1 - up * 0.25, 0, -0.08); j('kL', -0.6, 0, 0); j('aR', 0.5 - up * 0.3 + fl, 0, 0.55 - up * 0.8 + fl); j('aL', 0.5 - up * 0.3 - fl, 0, -0.55 + up * 0.8 + fl); j('eR', 0.5, 0, 0); j('eL', 0.5, 0, 0); T[3] -= 0.1; }
     else {

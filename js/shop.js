@@ -12,20 +12,20 @@ function base(id, deep = 0) {
 }
 export function worth(i) {
   if (!rated(i.id)) return base(i.id); let v = base(i.id); if (i.m && hasMat(i.id)) { const r = RECIPES.find((q) => q.out === i.id); v = r ? Object.entries(needOf(r, i.m)).reduce((s, [k, n]) => s + base(k) * n, 0) : 30 + base(MATP[i.m].raw) * 3; }
-  return Math.max(0.5, v) * MULT[i.r] * (1 + Object.values(i.e ?? {}).reduce((a, b) => a + b, 0) * 0.08);
+  return Math.max(0.5, v) * MULT[i.r] * (i.v ? 0.15 : 1) * (1 + Object.values(i.e ?? {}).reduce((a, b) => a + b, 0) * 0.08);
 }
-export const sellPrice = (i) => (i.id === 'coin' ? 0 : Math.max(rated(i.id) ? 1 : 0, Math.floor(worth(i) * 0.4 * i.n + 1e-6)));
+export const sellPrice = (i) => (i.id === 'coin' ? 0 : Math.max(rated(i.id) ? 1 : 0, Math.floor(worth(i) * 0.25 * i.n + 1e-6)));
 const LEAST = { use: 9, throw: 6, bp: 25 }; // ready-made things cost at least this much each
-export const buyPrice = (i) => { const d = ITEMS[i.id]; return Math.max(1, Math.ceil(Math.max(worth(i) * 1.6, d.max < 64 ? LEAST[d.k] ?? 0 : 0) * i.n)); };
+export const buyPrice = (i) => { const d = ITEMS[i.id]; return Math.max(1, Math.ceil(Math.max(worth(i) * (rated(i.id) ? 3 : 2), d.max < 64 ? LEAST[d.k] ?? 0 : 0) * i.n)); };
 
 // ---- what is for sale ----
 export const REFRESH = 180;
 export const bucket = () => Math.floor(Date.now() / 1000 / REFRESH);
 export const refreshIn = () => REFRESH - (Math.floor(Date.now() / 1000) % REFRESH);
-const GEAR = Object.values(ITEMS).filter((d) => d.max === 1 && d.mat !== 'wood' && d.mat !== 'stone' && d.mat !== 'leather').map((d) => d.id), SPECIAL = GEAR.filter((id) => ITEMS[id].loot === 1);
+const GEAR = Object.values(ITEMS).filter((d) => d.max === 1 && !d.rare && d.mat !== 'wood' && d.mat !== 'stone' && d.mat !== 'leather').map((d) => d.id), SPECIAL = GEAR.filter((id) => ITEMS[id].loot === 1);
 /** Ten pieces of gear that change every few minutes. Everyone in a world sees the same ones. */
 export function deals(seed, b = bucket()) {
-  const rnd = mulberry((seed ^ Math.imul(b, 2654435761)) >>> 0), out = [], seen = new Set(); while (out.length < 10) { const k = out.length, l = k < 6 ? SPECIAL : GEAR, id = l[(rnd() * l.length) | 0]; if (seen.has(id)) continue; seen.add(id); const q = rnd(), r = [1, 2, 2, 3, 3, 4, 1, 2, 3, 4][k] + (q < 0.12 ? 1 : 0); out.push({ key: `${b}:${k}`, i: roll(id, 0, Math.min(5, r), rnd) }); } return out;
+  const rnd = mulberry((seed ^ Math.imul(b, 2654435761)) >>> 0), out = [], seen = new Set(); while (out.length < 10) { const k = out.length, l = k < 6 ? SPECIAL : GEAR, id = l[(rnd() * l.length) | 0]; if (seen.has(id)) continue; seen.add(id); const q = rnd(), r = [0, 1, 1, 2, 2, 3, 0, 1, 1, 2][k] + (q < 0.08 ? 1 : 0); out.push({ key: `${b}:${k}`, i: roll(id, 0, Math.min(5, r), rnd) }); } return out;
 }
 const S = (l) => l.map(([id, n]) => ({ i: mk(id, n) }));
 export const STOCK = {
@@ -33,5 +33,5 @@ export const STOCK = {
   use: S([['bread', 2], ['stew', 1], ['honeycake', 1], ['glowpie', 1], ['goldapple', 1], ['megaapple', 1], ['potion_heal', 1], ['potion_speed', 1], ['potion_power', 1], ['potion_jump', 1], ['potion_stone', 1], ['potion_ghost', 1], ['potion_haste', 1], ['potion_ore', 1], ['potion_feather', 1], ['grenade', 3], ['frostbomb', 2], ['firebomb', 2], ['boingbomb', 2], ['stormbottle', 1], ['voidbomb', 1], ['snowball', 16], ['pearl', 2]]),
   build: S([['oak_planks', 64], ['cobble', 64], ['stonebrick', 64], ['marble', 32], ['glass', 32], ['lamp', 8], ['torch', 24], ['tnt', 2], ['jumppad', 2], ['scaffold', 32], ['workbench', 1], ['enchanter', 1], ['forge', 1], ['bp_bridge', 1], ['bp_stairs', 1], ['bp_tower', 1], ['bp_bunker', 1], ['bp_house', 1], ['bp_fort', 1], ['bp_pyramid', 1]]),
 };
-export const CRATE_PRICE = [60, 110, 240, 600, 1700, 4800], CRATE_ID = ['crate', 'crate_uncommon', 'crate_rare', 'crate_epic', 'goldcrate', 'crate_mythic'];
+export const CRATE_PRICE = [60, 140, 380, 1300, 3600, 10000], CRATE_ID = ['crate', 'crate_uncommon', 'crate_rare', 'crate_epic', 'goldcrate', 'crate_mythic'];
 export { RAR };
