@@ -17,7 +17,7 @@ export const ENCH = {
   crit: { n: 'Precision', max: 4, on: 'weapon', d: '+6% critical chance per level' }, boom: { n: 'Explosive', max: 3, on: 'ranged', d: 'Shots explode' }, multi: { n: 'Multishot', max: 3, on: 'ranged', d: '+1 projectile per level' }, home: { n: 'Seeker', max: 2, on: 'ranged', d: 'Shots curve to enemies' },
   eff: { n: 'Efficiency', max: 5, on: 'tool', d: '+25% mining speed per level' }, fort: { n: 'Fortune', max: 3, on: 'tool', d: 'Chance for extra drops' }, smelt: { n: 'Molten Touch', max: 1, on: 'tool', d: 'Bonus XP and glowing sparks from ores' },
   prot: { n: 'Protection', max: 4, on: 'armour', d: '-4% damage taken per level' }, thorn: { n: 'Thorns', max: 3, on: 'armour', d: 'Reflects damage' }, vital: { n: 'Vitality', max: 4, on: 'armour', d: '+5 max health per level' }, regen: { n: 'Regeneration', max: 2, on: 'armour', d: 'Heal over time' },
-  swift: { n: 'Swiftness', max: 3, on: 'armour', d: '+6% speed per level' }, leap: { n: 'Leaping', max: 2, on: 'armour', d: 'Extra mid-air jumps' }, feather: { n: 'Feather Fall', max: 3, on: 'armour', d: '-30% fall damage per level' },
+  swift: { n: 'Swiftness', max: 3, on: 'armour', d: '+6% speed per level' }, leap: { n: 'Leaping', max: 2, on: 'armour', d: '+1 mid-air jump per level' }, feather: { n: 'Feather Fall', max: 3, on: 'armour', d: '-30% fall damage per level' },
 };
 
 export const ITEMS = {};
@@ -123,19 +123,15 @@ for (const c of ['red', 'blue', 'green', 'purple']) rc('glass_' + c, 4, { glass:
 
 // ---- loot ----
 const LOOTW = Object.values(ITEMS).filter((d) => d.loot === 1).map((d) => d.id), LOOTA = Object.values(ITEMS).filter((d) => d.loot === 0.6).map((d) => d.id), TOOLS = ['iron', 'gold', 'diamond'].flatMap((m) => ['sword_', 'pick_', 'axe_'].map((t) => t + m));
-export function crateLoot(gold, rnd) {
-  const pick = (a) => a[(rnd() * a.length) | 0], luck = gold ? 2.2 : 0.35, out = [];
-  out.push(roll(rnd() < 0.55 ? pick(LOOTW) : rnd() < 0.6 ? pick(TOOLS) : pick(LOOTA), luck, gold ? Math.max(2, rollRarity(luck, rnd)) : null, rnd));
-  if (gold || rnd() < 0.5) out.push(roll(rnd() < 0.5 ? pick(LOOTA) : pick(TOOLS), luck, null, rnd)); if (gold) out.push(roll(pick(LOOTW), luck, null, rnd));
-  const ex = [['grenade', 3], ['pearl', 2], ['goldapple', 1], ['potion_heal', 1], ['potion_speed', 1], ['potion_power', 1], ['apple', 4], ['bread', 3], ['iron', 6], ['gold', 5], ['diamond', 3], ['crystal', 3], ['tnt', 3], ['torch', 12], ['bp_bridge', 1], ['bp_tower', 1], ['bp_fort', 1], ['bp_house', 1]];
-  for (let k = gold ? 4 : 2; k > 0; k--) { const [id, n] = pick(ex); out.push(mk(id, 1 + ((rnd() * n) | 0))); } return out;
+const BASIC = [['apple', 4], ['bread', 3], ['torch', 12], ['iron', 5], ['grenade', 2], ['oak_planks', 32], ['cobble', 32]], GOOD = [['gold', 5], ['crystal', 2], ['pearl', 2], ['potion_heal', 1], ['potion_speed', 1], ['potion_jump', 1], ['grenade', 4], ['tnt', 2], ['bp_bridge', 1], ['bp_tower', 1]], BEST = [['diamond', 4], ['crystal', 5], ['goldapple', 2], ['potion_power', 1], ['emerald', 3], ['bp_fort', 1], ['bp_house', 1], ['tnt', 4]];
+/** What a crate of rarity r (0-5) holds. The first item always matches the crate or beats it by one. */
+export function crateLoot(r, rnd = Math.random) {
+  const pick = (a) => a[(rnd() * a.length) | 0], out = [], tools = TOOLS.filter((t) => r > 1 || !t.endsWith('diamond')), armour = LOOTA.filter((t) => r > 1 || !t.endsWith('diamond'));
+  for (let k = 0; k < [1, 1, 2, 2, 3, 4][r]; k++) { const q = rnd(), g = Math.min(5, Math.max(0, k ? r - (q < 0.45 ? 1 : 0) : r + (q < 0.08 ? 1 : 0))); out.push(roll(pick(k % 2 ? armour : rnd() < 0.55 ? LOOTW : tools), 0, g, rnd)); }
+  for (let k = 0; k < [2, 2, 3, 3, 4, 5][r]; k++) { const [id, n] = pick(rnd() < 0.5 - r * 0.1 ? BASIC : rnd() < r * 0.2 ? BEST : r || rnd() < 0.3 ? GOOD : BASIC); out.push(mk(id, 1 + ((rnd() * n) | 0))); }
+  return out;
 }
 export const starterKit = () => [mk('sword_stone'), mk('pick_stone'), mk('axe_wood'), mk('bow'), mk('oak_planks', 48), mk('torch', 12), mk('apple', 4), mk('grenade', 2)];
-export function botKit(level, rnd = Math.random) {
-  const pick = (a) => a[(rnd() * a.length) | 0], l = level * 0.5, w = [rnd() < 0.5 ? roll(pick(['sword_stone', 'sword_iron', 'sword_gold', 'axe_iron']), l) : roll(pick(['katana', 'hammer', 'scythe', 'spear', 'daggers']), l)];
-  w.push(roll(pick(['bow', 'bow', 'blunderbuss', 'firestaff', 'icestaff', 'stormstaff', 'ragcannon', 'launcher']), l)); const m = pick(['leather', 'leather', 'iron', 'iron', 'gold', 'diamond']);
-  return { weapons: w, armour: ['helmet', 'chest', 'legs', 'boots'].map((s) => (rnd() < 0.3 + level * 0.15 ? roll(`${s}_${m}`, l) : null)) };
-}
 /** Validate an item received from the network. */
 export function cleanItem(i) {
   if (!i || typeof i !== 'object' || !Object.hasOwn(ITEMS, i.id)) return null; const d = ITEMS[i.id], o = mk(i.id, clamp(i.n | 0, 1, d.max), d.max === 1 ? clamp(i.r | 0, 0, 5) : 0);

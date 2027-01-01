@@ -11,6 +11,7 @@ import { Net, newCode, cleanCode } from './net.js';
 import { Audio } from './audio.js';
 import { FX } from './fx.js';
 import { UI, $, el } from './ui.js';
+import { touch } from './touch.js';
 import { B, BLOCKS } from './blocks.js';
 import { strSeed, clamp, lerp } from './noise.js';
 
@@ -35,7 +36,7 @@ async function init() {
   await boot(70, 'Loading your skin…'); audio = new Audio(); audio.vol = set.vol; audio.music = set.mus; ui = new UI(); ui.lock = lock; fx = new FX(R.scene, R.cam, tex, $('nums')); applyQ(); addEventListener('resize', () => R.resize());
   skin = presetSkin('Ranger'); if (pro.skin) try { skin = await loadSkin(pro.skin); } catch {}
   await document.fonts?.load('700 34px "Barlow Semi Condensed"').catch(() => {});
-  await boot(85, 'Growing the world…'); openMenu(); bindMenu(); bindInput(); loop(); tickHidden(); for (let i = 0; i < 90 && menu.world.ready < 14; i++) await new Promise((r) => setTimeout(r, 60)); $('boot').hidden = true;
+  await boot(85, 'Growing the world…'); openMenu(); bindMenu(); bindInput(); touch.init(ui); touch.pause = () => ui.pause(set, apply, leave); loop(); tickHidden(); for (let i = 0; i < 90 && menu.world.ready < 14; i++) await new Promise((r) => setTimeout(r, 60)); $('boot').hidden = true;
 }
 
 // ---- menu scene ----
@@ -51,7 +52,7 @@ const PIy = (y) => Math.PI + y;
 const skinURL = () => { const u = skin.toDataURL('image/png'); return u.length < 40000 ? u : null; };
 const say = (t) => { $('status').textContent = t; };
 const base = () => ({ name: pro.name, skin, skinURL: skinURL(), bots: pro.bots, diff: pro.diff, creative: !!pro.mode, seed: $('seed').value.trim() ? strSeed($('seed').value.trim()) : (Math.random() * 4294967295) >>> 0 });
-function launch(net, cfg) { closeMenu(); R.fx.hurt = 0; game = new Game({ R, tex, mats, audio, net, ui, fx, set, active: () => ui.locked && !ui.modal && $('wheel').hidden && $('chatin').hidden }); ui.g = game; game.start(cfg); game.me.skinURL = cfg.skinURL; ui.attach(game); game.saveT = 15; window.__game = game; lock(); }
+function launch(net, cfg) { closeMenu(); R.fx.hurt = 0; game = new Game({ R, tex, mats, audio, net, ui, fx, set, active: () => ui.locked && !ui.modal && $('wheel').hidden && $('chatin').hidden }); ui.g = game; game.start(cfg); game.me.skinURL = cfg.skinURL; ui.attach(game); game.saveT = 15; window.__game = game; touch.start(game); lock(); }
 async function online(kind) {
   if (busy) return; busy = true; audio.init(); const net = new Net(), cfg = base(), hello = { t: 'hello', n: cfg.name, s: cfg.skinURL };
   try {
@@ -63,7 +64,7 @@ async function online(kind) {
 const fromWelcome = (w) => ({ id: w.id | 0, seed: w.seed >>> 0, time: +w.time || 0.3, creative: !!w.creative, edits: Array.isArray(w.edits) ? w.edits : [], welcome: w, bots: 0 });
 function solo(cont) { if (busy) return; audio.init(); const s = cont ? store.get('solo', null) : null; launch(new Net(), s ? { ...base(), seed: s.seed, creative: s.creative, edits: s.edits, time: s.time, save: s } : base()); }
 function save() { const g = game; if (!g || g.net.online || g.me.dead) return; const s = { seed: g.world.seed, creative: g.creative, time: g.time, edits: g.world.packEdits(), inv: g.inv, arm: g.arm, xp: g.xp, pos: g.me.pos.toArray() }; if (!store.set('solo', s) && !g.warned) { g.warned = true; ui.toast('This world is too big to save in the browser.'); } }
-function leave() { save(); const g = game; ui.detach(); game = null; g.net.close(); g.dispose(); document.exitPointerLock?.(); openMenu(); }
+function leave() { save(); const g = game; touch.stop(); ui.detach(); ui.locked = false; game = null; g.net.close(); g.dispose(); document.exitPointerLock?.(); openMenu(); }
 
 function bindMenu() {
   const n = $('name'); n.value = pro.name; n.oninput = () => { pro.name = n.value.trim().slice(0, 16) || 'Player'; store.set('pro', pro); }; $('bots').value = pro.bots; $('botsv').textContent = pro.bots; $('bots').oninput = (e) => { pro.bots = +e.target.value; $('botsv').textContent = pro.bots; store.set('pro', pro); }; for (const k of ['diff', 'mode']) { $(k).value = pro[k]; $(k).onchange = (e) => { pro[k] = +e.target.value; store.set('pro', pro); }; }
@@ -84,11 +85,11 @@ function wardrobe() {
 }
 
 // ---- input ----
-function lock() { const c = $('view'); try { c.requestPointerLock()?.catch?.(() => {}); } catch {} }
+function lock() { if (touch.on) { ui.locked = true; return; } const c = $('view'); try { c.requestPointerLock()?.catch?.(() => {}); } catch {} }
 function bindInput() {
   const c = $('view'); document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === c; ui.locked = on; if (!on && game) { game.keys.clear(); game.btn = [0, 0, 0]; if (!ui.modal && $('wheel').hidden && $('chatin').hidden && !document.hidden) ui.pause(set, apply, leave); } });
-  c.addEventListener('mousedown', () => { audio.init(); if (game && !ui.locked && !ui.modal) lock(); }); addEventListener('mousedown', (e) => { if (game && ui.locked) { e.preventDefault(); if (e.button < 3) game.btn[e.button] = 1; } }); addEventListener('mouseup', (e) => { if (game && e.button < 3) game.btn[e.button] = 0; }); addEventListener('contextmenu', (e) => { if (game) e.preventDefault(); });
-  addEventListener('mousemove', (e) => { if (game && ui.locked) game.look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400)); }); addEventListener('wheel', (e) => { if (game && ui.locked) game.select((game.sel + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
+  addEventListener('pointerdown', () => audio.init()); c.addEventListener('mousedown', () => { if (touch.on) return; if (game && !ui.locked && !ui.modal) lock(); }); addEventListener('mousedown', (e) => { if (game && ui.locked && !touch.on) { e.preventDefault(); if (e.button < 3) game.btn[e.button] = 1; } }); addEventListener('mouseup', (e) => { if (game && !touch.on && e.button < 3) game.btn[e.button] = 0; }); addEventListener('contextmenu', (e) => { if (game) e.preventDefault(); });
+  addEventListener('mousemove', (e) => { if (game && ui.locked && !touch.on) game.look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400)); }); addEventListener('wheel', (e) => { if (game && ui.locked) game.select((game.sel + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
   addEventListener('keydown', (e) => {
     if (!game) return; const t = e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT'; if (!$('chatin').hidden) { if (e.key === 'Enter' || e.key === 'Escape') { const i = $('chatin'), s = i.value.trim(); i.hidden = true; i.value = ''; if (e.key === 'Enter' && s) { ui.chat(game.me.name, s); game.tell({ t: 'chat', id: game.me.id, s }); } lock(); } return; }
     if (ui.modal) { if (e.code === 'Escape' || (e.code === 'KeyE' && !t)) { e.preventDefault(); ui.close(); } return; } if (!$('wheel').hidden) { if (['KeyG', 'Escape'].includes(e.code)) ui.wheel(false); return; } if (!ui.locked) return; if (['Tab', 'Space', 'F5', 'KeyS', 'KeyD', 'KeyW', 'KeyF', 'KeyA', 'KeyE', 'KeyR', 'KeyQ', 'KeyC', 'KeyB', 'KeyU', 'KeyZ', 'KeyX'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyW')) e.preventDefault(); if (e.repeat) return;
@@ -119,7 +120,7 @@ function frame(dt) {
   const d = !g.me.dead && hb?.tool === 'pick' ? [0, 0, 12, 17, 22, 30][g.cur.r] : 0; fx.xray(p, d, dt); const bi = g.world.biome(c.x, c.z); fx.ambience(bi, dt, U.uNight.value > 0.5); fx.update(dt, innerWidth, innerHeight);
   g.world.rd = rd; g.world.update(p, g.host ? [...g.actors.values()].filter((a) => !a.bot && a !== g.me).map((a) => a.pos) : [], under);
   const F = R.fx, hp = g.me.hp / g.me.maxHp; F.hurt = Math.max(0, F.hurt - dt * 1.7); F.flash = Math.max(0, F.flash - dt * 2.5); F.low = lerp(F.low, hp < 0.3 && !g.me.dead ? 1 - hp / 0.3 : g.me.dead ? 0.8 : 0, 0.06); F.chroma = F.hurt * 0.5 + fx.shake * 0.2; F.frost = lerp(F.frost, g.me.slow > 0 ? 1 : 0, 0.08);
-  audio.pos = c; audio.yaw = g.me.yaw; audio.ambient(under, p.y, g.me.vel.length()); R.setTime(g.time, HAZE[bi] ?? [0.65, 0.76, 0.88, 0.02], dt); ui.hud(dt); R.render(dt, p, mats.water, g.fp); if ((g.saveT -= dt) < 0) { g.saveT = 20; save(); }
+  audio.pos = c; audio.yaw = g.me.yaw; audio.ambient(under, p.y, g.me.vel.length()); R.setTime(g.time, HAZE[bi] ?? [0.65, 0.76, 0.88, 0.02], dt); ui.hud(dt); touch.update(g); R.render(dt, p, mats.water, g.fp); if ((g.saveT -= dt) < 0) { g.saveT = 20; save(); }
 }
 function loop() { requestAnimationFrame(loop); const n = performance.now(), dt = Math.min(0.1, (n - last) / 1000); last = n; if (document.hidden) return; adapt(dt); if (game) frame(dt); else if (menu) { U.uTime.value += dt; menuFrame(dt); } }
 function tickHidden() { // browsers freeze background tabs; a worker timer keeps a hosted match alive

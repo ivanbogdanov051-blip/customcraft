@@ -1,6 +1,6 @@
 // Weapons, abilities, projectiles and explosions. Mixed into Game.
 import * as THREE from '../lib/three.module.min.js';
-import { B, BLOCKS } from './blocks.js';
+import { B, BLOCKS, CRATE } from './blocks.js';
 import { ITEMS, RAR, rgb, stat, ench, abilityOf } from './items.js';
 import { clamp } from './noise.js';
 
@@ -15,21 +15,43 @@ const KIND = {
   block: { g: 18, geo: box, s: [0.8, 0.8, 0.8], c: [1, 1, 1], r: 0.6, snd: 'heavy', life: 6 }, tnt: { g: 20, geo: box, s: [0.9, 0.9, 0.9], c: [0.7, 0.08, 0.05], r: 0.4, fuse: 2.6, bounce: 0.25, tr: [1, 0.7, 0.3], life: 9 },
 };
 
+// Attack moves. d damage, kb knockback, arc extra width, up launch speed, side shove, lunge step forward, t wind-up, r recovery, fin = finisher
+const MOVE = {
+  slash: { kb: 0.55, side: -1, lunge: 2.5 }, slash2: { kb: 0.55, side: 1, lunge: 2.5 }, left: { kb: 0.55, side: 1, lunge: 2.5 }, stab: { kb: 0.55, lunge: 2.5 }, smash: { lunge: 1.5 }, mine: {}, punch: { kb: 0.7, lunge: 1.5 }, jab: { kb: 0.7, side: 1, lunge: 1.5 },
+  sweep: { d: 1.3, kb: 1.7, arc: 1.15, lunge: 3.5, t: 0.13, r: 1.4, fin: 1 }, thrust: { d: 1.25, kb: 1.8, reach: 0.7, lunge: 7, t: 0.1, r: 1.45, fin: 1 }, over: { d: 1.1, kb: 1, lunge: 1, t: 0.11, r: 1.3, fin: 1 }, rise: { d: 1.1, kb: 0.7, up: 8.5, t: 0.1, r: 1.4, fin: 1 },
+};
+const COMBO = { slash: ['slash', 'slash2', 'sweep'], left: ['slash', 'left', 'sweep'], stab: ['stab', 'slash2', 'thrust'], smash: ['smash', 'sweep', 'rise'], mine: ['mine', 'slash2', 'over'], punch: ['punch', 'jab', 'rise'] };
+
 export const combat = {
   /** Anything in a forward cone, sorted by distance. */
   cone(a, reach, ang) { const e = a.eye, d = a.dir, o = []; for (const b of this.actors.values()) { if (b === a || b.dead) continue; const c = b.center, hi = V(c.x, c.y + (b.ch.rag ? 0 : 0.5), c.z); let best = null; for (const p of [c, hi]) { const v = p.clone().sub(e), l = v.length(); if (l - 0.35 > reach) continue; const an = Math.acos(clamp(v.dot(d) / l, -1, 1)); if (an < ang + 0.4 / Math.max(l, 0.4) && (!best || l < best[1])) best = [b, l]; } if (best && this.sees(a, b)) o.push(best); } return o.sort((x, y) => x[1] - y[1]); },
   /** Apply a hit with the item's enchantments. */
   strike(a, b, it, dmg, kb, o = {}) {
     const s = stat(it), dir = b.center.sub(a.center); dir.y = 0; dir.normalize(); const crit = o.crit ?? (Math.random() < s.crit || (!a.ground && a.vel.y < -2 && !o.proj)); let d = dmg * (crit ? 1.6 : 1);
-    if (s.back && !o.proj) { const f = b.dir; f.y = 0; if (f.normalize().dot(dir) > 0.45) d *= s.back; } const k = dir.multiplyScalar(kb * (o.up ? 0.5 : 1)); k.y = o.up ?? Math.min(7, 2.6 + kb * 0.22);
+    if (s.back && !o.proj) { const f = b.dir; f.y = 0; if (f.normalize().dot(dir) > 0.45) d *= s.back; } const k = dir.multiplyScalar(kb * (o.up ? 0.5 : 1)); k.y = o.up ?? Math.min(7, 2.6 + kb * 0.22); if (o.side) { k.x += Math.cos(a.yaw) * o.side * kb * 0.5; k.z -= Math.sin(a.yaw) * o.side * kb * 0.5; }
     const q = { w: it?.id ?? '' }; if (crit) q.crit = 1; if (o.proj) q.proj = 1; const fl = ench(it, 'flame') + (o.fire ?? 0), fr = ench(it, 'frost') + (o.frost ?? 0); if (fl) q.fire = 1 + fl * 1.2; if (fr) q.frost = 0.8 + fr * 0.7; if (o.stun) q.stun = o.stun; if (o.rag) q.rag = o.rag; else if (s.stagger && (crit || kb > 15)) q.rag = 1.3; q.at = o.at ?? 0.7; this.hit(a, b, d, k, q);
     const st = ench(it, 'storm'); if (st && Math.random() < st * 0.17) { const n = this.actorsNear(b.center, 7, a).filter(([c]) => c !== b).slice(0, st); let p = b.center; this.fxAll({ k: 'bolt', p: p.clone().add(V(0, 9, 0)).toArray(), q: p.toArray() }); for (const [c] of n) { this.fxAll({ k: 'bolt', p: p.toArray(), q: c.center.toArray() }); this.hit(a, c, d * 0.45, V(0, 2, 0), { w: it.id, proj: 1 }); p = c.center; } }
   },
+  /** Choose the next attack from the weapon's combo and from how the attacker is moving. */
+  pickMove(a, it, s) {
+    const now = this.now ?? 0, base = !it ? 'punch' : s.dual && s.swing === 'slash' ? 'left' : s.swing ?? 'slash', chain = COMBO[base] ?? COMBO.slash; if (now - (a.comboT ?? 0) > s.rate + (a.bot ? 1.3 : 0.55)) a.combo = 0;
+    const f = V(-Math.sin(a.yaw), 0, -Math.cos(a.yaw)), r = V(-f.z, 0, f.x), fw = a.vel.dot(f), sd = a.vel.dot(r); let k = null;
+    if (!a.ground && !a.swim && !a.fly && a.vel.y < 2) k = 'over'; else if (a.ground && fw > 5.6 && now > (a.lungeT ?? 0)) { k = base === 'smash' ? 'over' : 'thrust'; a.lungeT = now + 1.6; } else if (a.ground && fw < -2.5 && now > (a.riseT ?? 0)) { k = 'rise'; a.riseT = now + 2.2; }
+    if (!k) { const n = (a.combo ?? 0) % 3; k = chain[n]; if (n < 2 && base === 'slash' && Math.abs(sd) > 2.5) k = sd > 0 ? 'slash2' : 'slash'; a.combo = n + 1; } else a.combo = 0;
+    a.comboT = now; return k;
+  },
   /** Melee swing, shared by players and bots. Returns the cooldown. */
   melee(a, it) {
-    const s = stat(it); a.combo = (a.combo ?? 0) + 1; let k = s.swing; if (k === 'slash') k = s.dual && a.combo % 2 ? 'left' : a.combo % 2 ? 'slash2' : 'slash'; k ??= 'slash'; if (!it) k = 'punch'; const dur = clamp(s.rate * 1.05, 0.2, 0.75); this.swing(a, k, dur);
-    this.after(k === 'smash' ? dur * 0.38 : 0.07, () => { if (a.dead || a.ch.rag) return; const wide = s.arc || k.startsWith('slash') ? (s.arc ? 1.1 : 0.55) : 0.22; const hits = this.cone(a, s.reach, wide).slice(0, s.arc ? 8 : k === 'smash' ? 4 : 3); hits.forEach(([b], i) => this.strike(a, b, it, s.dmg * (i ? 0.7 : 1), s.kb)); this.whack(a, s); if (k === 'smash' && a.held && ITEMS[a.held.id].stagger) { const d = a.dir, p = a.eye.add(d.multiplyScalar(2.2)); this.fx.ring(p.x, a.pos.y + 0.1, p.z, 2.4, [0.9, 0.8, 0.6], 0.35); this.audio.play('thud', p); if (a === this.me) this.fx.shake = Math.max(this.fx.shake, 0.3); } });
-    return s.rate;
+    const s = stat(it), k = this.pickMove(a, it, s), M = MOVE[k] ?? MOVE.slash, mine = a === this.me, dur = clamp(s.rate * 1.05 * (M.r ? 1.2 : 1), 0.2, 0.75); this.swing(a, k, dur); if (mine) { this.mv = k; this.tilt = (M.side ?? 0) * 0.02; }
+    if (M.lunge && !a.sneak && (a.ground || k === 'over')) { const f = a.dir; if (k === 'over' && !a.ground) a.vel.y -= 5; else { a.vel.x += f.x * M.lunge; a.vel.z += f.z * M.lunge; if (M.lunge > 5) a.kbT = 0.14; } }
+    this.after(M.t ?? (k === 'smash' ? dur * 0.38 : 0.07), () => {
+      if (a.dead || a.ch.rag) return; const arc = M.arc || (s.arc ? 1.1 : k.startsWith('slash') || k === 'left' ? 0.55 : 0.26), hits = this.cone(a, s.reach + (M.reach ?? 0), arc).slice(0, s.arc || M.arc ? 8 : k === 'smash' ? 4 : 3);
+      hits.forEach(([b], i) => this.strike(a, b, it, s.dmg * (M.d ?? 1) * (i ? 0.7 : 1), s.kb * (M.kb ?? 1), { up: M.up, side: M.side, rag: M.fin && Math.random() < (a.bot ? 0.08 : 0.35) ? 0.9 : 0, at: k === 'rise' ? 0.95 : k === 'over' || k === 'smash' ? 1 : 0.7 })); this.whack(a, s);
+      const p = a.eye.addScaledVector(a.dir, 2.2), c = it ? rgb(RAR[it.r].c).map((v) => v * v) : [0.7, 0.7, 0.7];
+      if ((k === 'smash' && s.stagger) || (k === 'over' && a.ground)) { this.fx.ring(p.x, a.pos.y + 0.1, p.z, 2.4, [0.9, 0.8, 0.6], 0.35); this.audio.play('thud', p); if (mine) this.fx.shake = Math.max(this.fx.shake, 0.3); }
+      if (!hits.length) return; if (M.fin) { const h = hits[0][0].center; this.fx.sparks(h.x, h.y + 0.3, h.z, c, 16, 6, 0.13); this.audio.play('heavy', h, 0.8); } if (mine) { this.hitStop = M.fin ? 0.09 : 0.035; this.tilt = (M.side || (Math.random() < 0.5 ? 1 : -1)) * (M.fin ? 0.06 : 0.03); this.punch = M.up ? 0.05 : M.fin ? -0.045 : -0.018; if (M.fin) this.fx.shake = Math.max(this.fx.shake, 0.35); }
+    });
+    return s.rate * (M.r ?? 1);
   },
   whack(a, s) { const e = a.eye.add(a.dir.multiplyScalar(1.6)); for (const c of this.corpses) c.ch.rag?.blast(e.x, e.y - 0.8, e.z, 1.7, s.kb * 1.1); for (const b of this.actors.values()) if (b.dead) b.ch.rag?.blast(e.x, e.y - 0.8, e.z, 1.7, s.kb * 1.1); },
 
@@ -79,7 +101,7 @@ export const combat = {
   /** Authoritative explosion: damage + crater. */
   explode(p, r, dmg, by, o = {}) {
     for (const [b, d] of this.actorsNear(p, r + 1, null)) { if (b === o.skip) continue; const f = clamp(1.15 - d / (r + 1), 0, 1), k = b.center.sub(p).normalize().multiplyScalar(f * (o.soft ? 9 : 9 + r * 4)); k.y = Math.abs(k.y) * 0.6 + f * (o.soft ? 4 : 6 + r); if (b === by) { this.hurt(b, null, dmg * f * 0.35, V(), { w: 'boom' }); if (!b.dead) { this.impulse(b, k.multiplyScalar(0.8)); b.noFall = 3; } } else this.hit(by, b, dmg * f, k, { w: o.w ?? '', fire: o.soft ? 2 : 0, rag: !o.soft && f > 0.3 ? 1.2 + f : 0, proj: 1, at: 0.3 }); }
-    const l = [], R = r * 0.72, n = Math.ceil(R); if (!o.soft) for (let y = -n; y <= n; y++) for (let z = -n; z <= n; z++) for (let x = -n; x <= n; x++) { if (Math.hypot(x, y, z) > R - Math.random() * 0.8) continue; const X = Math.floor(p.x) + x, Y = Math.floor(p.y) + y, Z = Math.floor(p.z) + z, id = this.world.get(X, Y, Z); if (!id || BLOCKS[id].hard > 3.4 || id === B.crate || id === B.goldcrate) continue; if (id === B.tnt) this.after(0.15 + Math.random() * 0.25, () => this.fire(by, 'tnt', V(X + 0.5, Y + 0.5, Z + 0.5), V(rnd(5), 7, rnd(5)), { aoe: 5, dmg: 36 })); l.push(X, Y, Z, 0); if (Math.random() < 0.14) this.fx.cube(X, Y, Z, (X + 0.5 - p.x) * 5, 6 + Math.random() * 6, (Z + 0.5 - p.z) * 5, this.fx.color(id), 0.25 + Math.random() * 0.25, 2.5); }
+    const l = [], R = r * 0.72, n = Math.ceil(R); if (!o.soft) for (let y = -n; y <= n; y++) for (let z = -n; z <= n; z++) for (let x = -n; x <= n; x++) { if (Math.hypot(x, y, z) > R - Math.random() * 0.8) continue; const X = Math.floor(p.x) + x, Y = Math.floor(p.y) + y, Z = Math.floor(p.z) + z, id = this.world.get(X, Y, Z); if (!id || BLOCKS[id].hard > 3.4 || CRATE[id] >= 0) continue; if (id === B.tnt) this.after(0.15 + Math.random() * 0.25, () => this.fire(by, 'tnt', V(X + 0.5, Y + 0.5, Z + 0.5), V(rnd(5), 7, rnd(5)), { aoe: 5, dmg: 36 })); l.push(X, Y, Z, 0); if (Math.random() < 0.14) this.fx.cube(X, Y, Z, (X + 0.5 - p.x) * 5, 6 + Math.random() * 6, (Z + 0.5 - p.z) * 5, this.fx.color(id), 0.25 + Math.random() * 0.25, 2.5); }
     if (l.length) this.edit(l, true); this.tell({ t: 'boom', p: p.toArray().map((q) => +q.toFixed(1)), r, c: o.soft ? 1 : 0 }); this.boomFx(p, r); if (o.cluster) for (let i = 0; i < 6; i++) this.fire(by, 'grenade', p.clone().add(V(0, 0.5, 0)), V(rnd(7), 7 + Math.random() * 4, rnd(7)), { aoe: 3.4, dmg: dmg * 0.6, quiet: 1 });
   },
   boomFx(p, r) { this.fx.explosion(p.x, p.y, p.z, r); this.audio.play(r > 2.4 ? 'boom' : 'fire', p); for (const c of this.corpses) c.ch.rag?.blast(p.x, p.y - 0.5, p.z, r * 1.7, 17); for (const a of this.actors.values()) if (a.dead) a.ch.rag?.blast(p.x, p.y - 0.5, p.z, r * 1.7, 17); },
@@ -87,7 +109,7 @@ export const combat = {
   addVortex(p, by, it) { (this.vort ??= []).push({ p, by, it, t: 0, auth: !!by }); this.audio.play('vortex', p); },
   updateVortex(dt) {
     if (!this.vort?.length) return; for (const q of this.vort) { q.t += dt; const { p } = q; for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, r = 2 + Math.random() * 4; this.fx.glow(p.x + Math.cos(a) * r, p.y + rnd(1.2), p.z + Math.sin(a) * r, -Math.cos(a) * r * 2 - Math.sin(a) * 5, 0, -Math.sin(a) * r * 2 + Math.cos(a) * 5, [0.65, 0.2, 1], 0.28, 0.45); } this.fx.extra?.push({ x: p.x, y: p.y, z: p.z, c: [3, 0.8, 5], r: 13 });
-      for (const c of this.corpses) { const h = c.ch.rag?.hips; if (h && h.distanceTo(p) < 9) c.ch.rag.push((p.x - h.x) * dt * 9, (p.y - h.y) * dt * 9 + 12 * dt, (p.z - h.z) * dt * 9); } if (q.auth && (q.n = (q.n ?? 0) - dt) < 0) { q.n = 0.15; for (const [b] of this.actorsNear(p, 9, q.by)) { const v = p.clone().sub(b.center).multiplyScalar(1.3); v.y += 3.5; if (!b.ch.rag) this.hit(q.by, b, 1, v, { rag: 1.2, w: q.it.id, proj: 1 }); else if (b.mine) this.impulse(b, v, 1); else this.tell({ t: 'imp', id: b.id, k: v.toArray(), s: 1 }); } } if (q.t > 2.4) { q.end = true; if (q.auth) this.explode(p, 4.5, stat(q.it).dmg * 4, q.by, { w: q.it.id }); } }
+      for (const c of this.corpses) { const h = c.ch.rag?.hips; if (h && h.distanceTo(p) < 9) c.ch.rag.push((p.x - h.x) * dt * 9, (p.y - h.y) * dt * 9 + 12 * dt, (p.z - h.z) * dt * 9); } if (q.auth && (q.n = (q.n ?? 0) - dt) < 0) { q.n = 0.15; for (const [b] of this.actorsNear(p, 9, q.by)) { if (q.by.bot && this.inSpawn(b)) continue; const v = p.clone().sub(b.center).multiplyScalar(1.3); v.y += 3.5; if (!b.ch.rag) this.hit(q.by, b, 1, v, { rag: 1.2, w: q.it.id, proj: 1 }); else if (b.mine) this.impulse(b, v, 1); else this.tell({ t: 'imp', id: b.id, k: v.toArray(), s: 1 }); } } if (q.t > 2.4) { q.end = true; if (q.auth) this.explode(p, 4.5, stat(q.it).dmg * 4, q.by, { w: q.it.id }); } }
     this.vort = this.vort.filter((q) => !q.end);
   },
 
@@ -97,7 +119,7 @@ export const combat = {
     const around = (r, d, kb, o) => { for (const [b] of this.actorsNear(c, r, a)) if (this.sees(a, b)) this.strike(a, b, it, d, kb, o); };
     switch (A.id) {
       case 'whirl': this.swing(a, 'spin', 0.6, false); for (let i = 0; i < 3; i++) this.after(i * 0.18, () => { if (a.dead) return; for (const [b] of this.actorsNear(a.center, 4.2 + R * 0.25, a)) this.strike(a, b, it, s.dmg * 0.6 * pw, 6); ring(4.2 + R * 0.25, null, 'swing'); }); break;
-      case 'drill': { const o = a.eye, l = []; for (let t = 1; t < 10 + R * 2; t += 0.5) { const p = o.clone().addScaledVector(aim, t); for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) { const X = Math.floor(p.x) + x, Y = Math.floor(p.y) + y, Z = Math.floor(p.z) + z, id = W.get(X, Y, Z); if (id && BLOCKS[id].hard < 15 && id !== B.crate && id !== B.goldcrate) l.push([X, Y, Z]); } } this.digCells?.(a, l, it); for (const [b] of this.cone(a, 11, 0.25)) this.strike(a, b, it, s.dmg * 1.4, 18, { rag: 1.2 }); this.fx.shake = 0.6; this.fxAll({ k: 'dash', p: o.toArray(), q: o.clone().addScaledVector(aim, 10).toArray(), r: R }); break; }
+      case 'drill': { const o = a.eye, l = []; for (let t = 1; t < 10 + R * 2; t += 0.5) { const p = o.clone().addScaledVector(aim, t); for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) { const X = Math.floor(p.x) + x, Y = Math.floor(p.y) + y, Z = Math.floor(p.z) + z, id = W.get(X, Y, Z); if (id && BLOCKS[id].hard < 15 && CRATE[id] < 0) l.push([X, Y, Z]); } } this.digCells?.(a, l, it); for (const [b] of this.cone(a, 11, 0.25)) this.strike(a, b, it, s.dmg * 1.4, 18, { rag: 1.2 }); this.fx.shake = 0.6; this.fxAll({ k: 'dash', p: o.toArray(), q: o.clone().addScaledVector(aim, 10).toArray(), r: R }); break; }
       case 'slam': case 'leapchop': { a.vel.set(aim.x * 9, A.id === 'slam' ? 13 : 10, aim.z * 9); a.ground = false; a.slamming = true; a.noFall = 4; this.audio.play('heavy', c); let n = 0; const f = () => { if (a.dead || a.ch.rag) { a.slamming = false; return; } if (++n > 10) a.vel.y -= 2.6; if (a.ground || n > 90 || a.swim) { a.slamming = false; const big = A.id === 'slam', rr = (big ? 5 : 3.2) + R * 0.3; this.swing(a, 'smash', 0.4, false); for (const [b, d] of this.actorsNear(a.pos, rr + 1, a)) this.strike(a, b, it, s.dmg * pw * (1.3 - d / (rr + 2)), big ? 13 : 8, { up: big ? 13 : 7, rag: big ? 1.6 : 0 }); ring(rr, [1, 0.7, 0.3], 'boom'); if (big) this.crater(a, rr * 0.5); if (a === this.me) this.fx.shake = 1; return; } this.after(0.016, f); }; this.after(0.1, f); break; }
       case 'launch': this.swing(a, 'slash', 0.35); for (const [b] of this.cone(a, 5, 0.7)) this.strike(a, b, it, s.dmg * pw, 5, { up: 15 + R, rag: 1.5 }); ring(4, [0.7, 0.5, 0.3], 'thud'); break;
       case 'dash': { const d = V(aim.x, clamp(aim.y, -0.3, 0.35), aim.z).normalize(), p0 = c.clone(); a.vel.copy(d).multiplyScalar(27 + R * 1.5); a.kbT = 0.22; a.noFall = 1; this.swing(a, 'slash', 0.3); const hit = new Set(); for (let i = 0; i < 6; i++) this.after(i * 0.04, () => { if (a.dead) return; for (const [b] of this.actorsNear(a.center, 2.5, a)) if (!hit.has(b)) { hit.add(b); this.strike(a, b, it, s.dmg * 1.35 * pw, 5); } if (i === 5) { a.vel.multiplyScalar(0.35); this.fxAll({ k: 'dash', p: p0.toArray(), q: a.center.toArray(), r: R }); } }); break; }

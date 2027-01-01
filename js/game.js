@@ -1,9 +1,9 @@
 // Game core: actors, network events, damage, projectiles, drops, scores.
 import * as THREE from '../lib/three.module.min.js';
 import { World, moveBody } from './world.js';
-import { B, BLOCKS, NB, SOLID, WH, SEA } from './blocks.js';
+import { B, BLOCKS, NB, SOLID, WH, SEA, CRATE, CRATES } from './blocks.js';
 import { Character, EMOTES } from './character.js';
-import { ITEMS, RAR, rgb, mk, roll, stat, ench, itemMesh, holdPose, armourLook, crateLoot, starterKit, cleanItem, botKit, rated } from './items.js';
+import { ITEMS, RAR, rgb, mk, roll, stat, ench, itemMesh, holdPose, armourLook, crateLoot, cleanItem, rated } from './items.js';
 import { presetSkin, randomSkin, PRESET_NAMES, loadSkin, safeSkinURL } from './skins.js';
 import { mulberry, clamp, hash3, lerp } from './noise.js';
 import { combat } from './combat.js';
@@ -17,6 +17,10 @@ const r2 = (v) => Math.round(v * 100) / 100;
 export const WIN = 25, MAXHP = 100;
 const BOT_NAMES = ['Pixel', 'Grumble', 'Nova', 'Biscuit', 'Vex', 'Turnip', 'Echo', 'Maple', 'Rusty', 'Zigzag', 'Cobalt', 'Waffles', 'Sable', 'Pogo', 'Juno', 'Brick', 'Mango', 'Static'];
 const F = { G: 1, SN: 2, SW: 4, CL: 8, RAG: 16, DEAD: 32, FLY: 128, PROT: 256, STUN: 512 };
+
+/** Radius around the arena where players appear. Bots cannot hurt anyone in here. */
+export const SPAWN_R = 42;
+const SLOTS = [[7, 9], [-7, 9], [7, -9], [-7, -9], [0, 0]]; // arena crates that refill
 
 export class Actor {
   constructor(g, id, name, skin, o = {}) {
@@ -39,7 +43,7 @@ export class Actor {
 
 export class Game {
   constructor(o) {
-    Object.assign(this, o); this.scene = this.R.scene; this.actors = new Map(); this.corpses = []; this.proj = []; this.drops = new Map(); this.timers = []; this.nid = 1; this.time = 0.3; this.sendT = 0; this.over = 0; this.supplyT = 60; this.beams = new Map(); this.haze = [0.6, 0.7, 0.8, 0];
+    Object.assign(this, o); this.scene = this.R.scene; this.actors = new Map(); this.corpses = []; this.proj = []; this.drops = new Map(); this.timers = []; this.nid = 1; this.time = 0.3; this.sendT = 0; this.over = 0; this.supplyT = 60; this.crateT = 6; this.crates = []; this.beams = new Map(); this.haze = [0.6, 0.7, 0.8, 0];
   }
   get host() { return this.net.isHost; }
   /** cfg: {seed, name, skin, bots, diff, creative, save, welcome} */
@@ -57,9 +61,10 @@ export class Game {
 
   // ---- spawning ----
   place(a) {
-    for (let k = 0; k < 40; k++) { const q = Math.random() * 6.283, d = 21 + Math.random() * 22, x = Math.cos(q) * d, z = Math.sin(q) * d, y = this.world.top(x, z); if (y <= SEA - 1 && k < 38) continue; if (this.world.loaded(x, z) && (this.world.get(Math.floor(x), y + 1, Math.floor(z)) === B.water)) continue; a.pos.set(Math.floor(x) + 0.5, y + 1.05, Math.floor(z) + 0.5); break; }
+    for (let k = 0; k < 40; k++) { const q = Math.random() * 6.283, d = 21 + Math.random() * 15, x = Math.cos(q) * d, z = Math.sin(q) * d, y = this.world.top(x, z); if (y <= SEA - 1 && k < 38) continue; if (this.world.loaded(x, z) && (this.world.get(Math.floor(x), y + 1, Math.floor(z)) === B.water)) continue; a.pos.set(Math.floor(x) + 0.5, y + 1.05, Math.floor(z) + 0.5); break; }
     a.vel.set(0, 0, 0); a.yaw = Math.atan2(a.pos.x, a.pos.z); a.fallV = 0;
   }
+  inSpawn(a) { return Math.hypot(a.pos.x, a.pos.z) < SPAWN_R; }
   addBot() {
     if (!this.host) return; const used = new Set([...this.actors.values()].map((a) => a.name)), name = BOT_NAMES.filter((n) => !used.has(n))[(Math.random() * 99) % Math.max(1, BOT_NAMES.length - used.size) | 0] ?? 'Bot' + this.nid;
     const seed = (Math.random() * 1e9) | 0, id = 1000 + this.nid++, a = new Actor(this, id, name, this.botSkin(seed), { bot: true, owner: this.me.id, mine: true }); a.skinSeed = seed; this.actors.set(id, a); this.initBot(a); this.place(a); this.tell({ t: 'add', a: this.pack(a) }); return a;
@@ -134,6 +139,7 @@ export class Game {
       case 'win': if (!host) this.winFx(A(m.id)); return;
       case 'chat': { const a = host ? A(from) : A(m.id); if (a) { m.id = a.id; m.s = String(m.s).slice(0, 120); this.ui.chat(a.name, m.s); relay(); } return; }
       case 'supply': if (!host) this.supplyFx(m.x | 0, m.y | 0, m.z | 0); return;
+      case 'dj': { const a = own(m.id); if (a) { this.airJump(a); relay(); } return; }
       case 'mine': { const a = own(m.id); if (a) { a.ch.doSwing('mine', 0.3); relay(); } return; }
     }
   }
@@ -168,8 +174,8 @@ export class Game {
     if (!a || a.dead || a === by) return; k.x = num(k.x, -70, 70); if (a.mine) this.hurt(a, by, d, k, o); else this.tell({ t: 'hit', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), o });
   }
   hurt(a, by, d, k, o) {
-    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; const raw = d; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff];
-    a.hp -= d; if (by && by !== a) { a.lastHit = by.id; a.lastHitT = 8; if (a.ai) { a.ai.target = by; a.ai.angry = 6; } const th = a.sumE('thorn'); if (th && !o.thorn && !o.proj) this.hit(a, by, raw * 0.1 * th, V(), { thorn: 1 }); }
+    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; if (by?.bot && (this.inSpawn(a) || this.inSpawn(by))) return; const raw = d; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff];
+    a.hp -= d; if (by && by !== a) { a.lastHit = by.id; a.lastHitT = 8; if (a.ai) { a.ai.angry = 6; a.ai.calm = 0; if (a.ai.target !== by && !this.inSpawn(a)) { a.ai.target = by; a.ai.react = 0.3 + Math.random() * 0.7; } } const th = a.sumE('thorn'); if (th && !o.thorn && !o.proj) this.hit(a, by, raw * 0.1 * th, V(), { thorn: 1 }); }
     if (o.fire) a.burn = Math.max(a.burn, o.fire); if (o.frost) { a.slow = Math.max(a.slow, o.frost); } if (o.stun) a.stun = Math.max(a.stun, o.stun);
     const big = k.length(); this.tell({ t: 'hurt', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), hp: r2(Math.max(0, a.hp)), c: o.crit ? 1 : 0 }); this.hurtFx(a, by, d, k, o.crit);
     if (a === this.me) { this.R.fx.hurt = Math.min(1, this.R.fx.hurt + 0.25 + d * 0.02); this.fx.shake = Math.max(this.fx.shake, Math.min(0.5, d * 0.02)); this.hurtDir = by ? Math.atan2(by.pos.x - a.pos.x, by.pos.z - a.pos.z) : null; }
@@ -193,9 +199,12 @@ export class Game {
     if (this.host) { a.deaths++; if (by && by !== a) by.kills++; this.tell({ t: 'sc', l: [...this.actors.values()].map((q) => [q.id, q.kills, q.deaths]) }); if (by && by.kills >= WIN && !this.over && !this.creative) { this.tell({ t: 'win', id: by.id }); this.winFx(by); } } this.ui.scores();
     if (by?.ai && Math.random() < 0.55) this.after(0.6, () => { if (!by.dead) this.emote(by, ['Dance', 'Floss', 'Dab', 'Cheer', 'Laugh', 'Wave', 'T-Pose'][(Math.random() * 7) | 0]); });
   }
-  lootDeath(a) { // part of the gear falls out of whoever dies
-    if (this.creative) return; const p = a.center, out = []; if (a.ai) { const k = a.ai.kit; out.push(...k.weapons.filter(() => Math.random() < 0.55)); const ar = k.armour.filter(Boolean); if (ar.length && Math.random() < 0.6) out.push(ar[(Math.random() * ar.length) | 0]); out.push(mk(['iron', 'gold', 'crystal', 'diamond', 'apple', 'grenade'][(Math.random() * 6) | 0], 2)); } else if (a === this.me) out.push(...this.deathLoot());
-    for (const i of out) this.dropItem(i, p, V((Math.random() - 0.5) * 5, 4 + Math.random() * 2, (Math.random() - 0.5) * 5));
+  /** Whoever dies drops everything: every stack, every weapon and the armour they wore. */
+  lootDeath(a) {
+    if (this.creative) return; const p = a.center; let out = [];
+    if (a.ai) { const q = a.ai; out = [...q.bag, ...q.armour].filter(Boolean); q.bag = []; q.armour = [null, null, null, null]; } else if (a === this.me) { out = this.deathLoot(); this.deathAt = { x: p.x, z: p.z, n: out.length, t: 90 }; } else return;
+    a.setHeld(null); a.setArmour([null, null, null, null]); a.hp = 0; this.sendGear(a);
+    out.forEach((i, k) => { const q = (k / out.length) * 6.28 + Math.random(), v = 1.5 + Math.random() * 3.5; this.dropItem(i, V(p.x + Math.cos(q) * 0.2, p.y + 0.2, p.z + Math.sin(q) * 0.2), V(Math.cos(q) * v, 4 + Math.random() * 4, Math.sin(q) * v)); });
   }
   winFx(a) { this.over = 10; this.ui.win(a?.name ?? 'Nobody', a === this.me); this.audio.play('level'); if (a) { for (let i = 0; i < 8; i++) this.after(i * 0.5, () => { const c = a.center, h = [[1, 0.3, 0.2], [0.3, 0.9, 1], [1, 0.85, 0.2], [0.7, 0.3, 1]][i % 4]; for (let k = 0; k < 40; k++) { const q = Math.random() * 6.28, p = Math.random() * 3.14; this.fx.glow(c.x, c.y + 7, c.z, Math.sin(p) * Math.cos(q) * 8, Math.cos(p) * 8, Math.sin(p) * Math.sin(q) * 8, h, 0.4, 1.3, -6, 0.95); } this.fx.light(c.x, c.y + 7, c.z, h.map((v) => v * 6), 20, 0.5); this.audio.play('boom', { x: c.x, y: c.y + 20, z: c.z }, 0.4); }); if (a.mine && !a.dead) this.emote(a, 'Dance'); } }
   revive(a, p) {
@@ -203,37 +212,38 @@ export class Game {
     a.ch = a.makeChar(); if (a === this.me && a.ch.tag) a.ch.hideTag = true; a.heldKey = null; a.dead = false; a.ragT = 0; a.hp = a.maxHp; a.protect = 2.5; a.burn = a.slow = a.stun = 0; a.buffs = {}; a.pos.copy(p); a.vel.set(0, 0, 0); if (a.tgt) a.tgt.p.copy(p); const h = a.held, ar = a.armour; a.held = null; a.setHeld(h); a.setArmour(ar);
     this.fx.ring(p.x, p.y + 0.1, p.z, 2.4, [0.4, 0.9, 1]); for (let i = 0; i < 24; i++) { const q = Math.random() * 6.28; this.fx.glow(p.x + Math.cos(q) * 0.6, p.y, p.z + Math.sin(q) * 0.6, 0, 2 + Math.random() * 3, 0, [0.3, 0.8, 1], 0.14, 0.8); } this.audio.play('warp', p);
   }
-  respawn(a) { this.place(a); if (a.ai) this.initBot(a); const p = a.pos.clone(); this.tell({ t: 'spawn', id: a.id, p: p.toArray().map(r2) }); this.revive(a, p); this.sendGear(a); }
+  respawn(a) { this.place(a); if (a.ai) this.initBot(a); else if (a === this.me && !this.creative) { this.kit(); a.setArmour([...this.arm]); this.curKey = '?'; this.select(0); } const p = a.pos.clone(); this.tell({ t: 'spawn', id: a.id, p: p.toArray().map(r2) }); this.revive(a, p); this.sendGear(a); }
   emote(a, n) { if (a.dead || a.ch.rag) return; this.tell({ t: 'em', id: a.id, n }); if (EMOTES[n].ragdoll) return this.rag(a, V(a.dir.x * 3, 2.5, a.dir.z * 3), 1.6); a.ch.playEmote(n); }
   swing(a, k, d, s = true) { a.ch.doSwing(k, d); if (s) this.slashFx(a, k); this.tell({ t: 'sw', id: a.id, k, d: r2(d), s: s ? 1 : 0 }); }
-  slashFx(a, k) { const c = a.held ? rgb(RAR[a.held.r].c).map((v) => v * v) : [0.5, 0.5, 0.5], e = a.eye; this.audio.play(k === 'smash' ? 'heavy' : 'swing', e, 0.7); if (!a.held || k === 'mine' || k === 'punch') return; const d = a.dir; this.fx.slash(V(e.x + d.x * 0.5, e.y - 0.35 + d.y * 0.4, e.z + d.z * 0.5), a.yaw, a.pitch, c, k, stat(a.held).reach * 0.72); }
+  slashFx(a, k) { const c = a.held ? rgb(RAR[a.held.r].c).map((v) => v * v) : [0.5, 0.5, 0.5], e = a.eye; this.audio.play(k === 'smash' || k === 'over' || k === 'sweep' ? 'heavy' : 'swing', e, 0.7); if (!a.held || ['mine', 'punch', 'jab', 'stab', 'thrust'].includes(k)) { if (k === 'thrust') { const d = a.dir; for (let i = 0; i < 7; i++) this.fx.glow(e.x + d.x * i * 0.5, e.y - 0.3 + d.y * i * 0.5, e.z + d.z * i * 0.5, d.x * 4, d.y * 4, d.z * 4, c, 0.2, 0.22); } return; } const d = a.dir; this.fx.slash(V(e.x + d.x * 0.5, e.y - 0.35 + d.y * 0.4, e.z + d.z * 0.5), a.yaw, a.pitch, c, k, stat(a.held).reach * 0.72); }
 
   // ---- drops ----
   dropItem(item, p, v) { if (this.host) this.spawnDrop(item, p, v); else this.tell({ t: 'rdrop', i: item, p: p.toArray().map(r2), v: v.toArray().map(r2) }); }
   spawnDrop(item, p, v) { const id = this.nid++; this.tell({ t: 'drop', id, i: item, p: p.toArray().map(r2), v: v.toArray().map(r2) }); this.addDrop(id, item, p, v); }
   addDrop(id, item, p, v) {
     if (!item) return; const m = itemMesh(item), rare = rated(item.id) && item.r > 0; m.scale.setScalar(m.userData.size); this.scene.add(m); m.castShadow = true; if (m.userData.sprite) m.geometry.boundingSphere ?? m.geometry.computeBoundingSphere();
-    const d = { id, item, m, pos: p.clone(), vel: v.clone(), r: 0.14, h: 0.3, ground: false, t: 0, beam: null, rare }; if (rare) { const c = rgb(RAR[item.r].c).map((q) => q * q); d.beam = this.fx.beam(p.x, p.y, p.z, c, 2 + item.r * 2.2, 0.07 + item.r * 0.025, 0.35 + item.r * 0.13); d.c = c; } this.drops.set(id, d); if (this.drops.size > 90) { const o = this.drops.values().next().value; if (this.host) { this.tell({ t: 'gone', id: o.id }); this.gone(o.id); } }
+    const d = { id, item, m, pos: p.clone(), vel: v.clone(), r: 0.14, h: 0.3, ground: false, t: 0, beam: null, rare, worth: rated(item.id) ? item.r + 1 : 0 }; if (rare) { const c = rgb(RAR[item.r].c).map((q) => q * q); d.beam = this.fx.beam(p.x, p.y, p.z, c, 2 + item.r * 2.2, 0.07 + item.r * 0.025, 0.35 + item.r * 0.13); d.c = c; } this.drops.set(id, d); if (this.drops.size > 220 && this.host) { let o = null; for (const q of this.drops.values()) if (q !== d && (!o || q.worth < o.worth)) o = q; if (o) { this.tell({ t: 'gone', id: o.id }); this.gone(o.id); } }
   }
   freeDrop(d) { this.scene.remove(d.m); d.m.material.dispose(); if (d.beam) { this.scene.remove(d.beam); d.beam.material.dispose(); } }
   gone(id, by) { const d = this.drops.get(id); if (!d) return; this.drops.delete(id); this.freeDrop(d); if (by === this.me.id) { const left = this.give(d.item); this.audio.play(d.rare ? 'loot' : 'pickup', null, d.rare ? d.item.r / 2 : 1); if (d.rare) this.ui.got(d.item); if (left) this.dropItem(left, this.me.center, V(0, 3, 0)); } }
   grant(id, by) { const d = this.drops.get(id); if (!d) return; const a = this.actors.get(by); if (!a || a.pos.distanceTo(d.pos) > 7) return; this.tell({ t: 'gone', id, by }); this.gone(id, by); }
   updateDrops(dt) {
     const me = this.me; for (const d of this.drops.values()) {
-      d.t += dt; d.vel.y -= 20 * dt; if (!this.world.loaded(d.pos.x, d.pos.z)) d.vel.y = 0; const wet = this.world.get(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) === B.water; if (wet) { d.vel.y += 26 * dt; d.vel.multiplyScalar(0.96); } moveBody(this.world, d, dt, 0); if (d.ground) { d.vel.x *= 0.8; d.vel.z *= 0.8; }
-      const c = V(me.pos.x, me.pos.y + 0.8, me.pos.z), D = c.distanceTo(d.pos); if (!me.dead && d.t > 0.7 && D < 2.6 && !(d.noT > this.now) && this.canTake(d.item)) { d.vel.add(c.sub(d.pos).normalize().multiplyScalar(dt * 60)); if (D < 1.15 && !(d.ask > this.now)) { d.ask = this.now + 1; if (this.host) this.grant(d.id, me.id); else this.tell({ t: 'take', id: d.id }); } }
+      d.t += dt; const far = d.pos.distanceToSquared(me.pos) > 2200; d.m.visible = !far; if (d.beam) d.beam.visible = !far || d.item.r > 2; if (d.rest > 0) d.rest -= dt; else { if (d.rest !== undefined) { d.rest = undefined; d.still = 0; } d.vel.y -= 20 * dt; if (!this.world.loaded(d.pos.x, d.pos.z)) d.vel.y = 0; const wet = this.world.get(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) === B.water; if (wet) { d.vel.y += 26 * dt; d.vel.multiplyScalar(0.96); } moveBody(this.world, d, dt, 0); if (d.ground) { d.vel.x *= 0.8; d.vel.z *= 0.8; if ((d.still = (d.still ?? 0) + dt) > 0.6) d.rest = 0.5 + Math.random() * 0.3; } }
+      const c = V(me.pos.x, me.pos.y + 0.8, me.pos.z), D = c.distanceTo(d.pos); if (!me.dead && d.t > 0.7 && D < 2.6 && !(d.noT > this.now) && this.canTake(d.item)) { d.rest = undefined; d.still = 0; d.vel.add(c.sub(d.pos).normalize().multiplyScalar(dt * 60)); if (D < 1.15 && !(d.ask > this.now)) { d.ask = this.now + 1; if (this.host) this.grant(d.id, me.id); else this.tell({ t: 'take', id: d.id }); } }
       const b = Math.sin(d.t * 2.4) * 0.06 + 0.16, l = this.world.light(d.pos.x, d.pos.y + 0.3, d.pos.z), s = d.m.userData.size; d.m.userData.u.uEnt.value.set(l[0], l[1]); if (d.m.userData.sprite) { const a = d.t * 1.6; d.m.rotation.set(0, a, 0); d.m.position.set(d.pos.x - Math.cos(a) * s / 2, d.pos.y + b, d.pos.z + Math.sin(a) * s / 2); } else { d.m.rotation.set(0, d.t * 1.6, 0); d.m.position.set(d.pos.x, d.pos.y + b + 0.1, d.pos.z); }
       if (d.beam) { d.beam.position.set(d.pos.x, d.pos.y, d.pos.z); if (Math.random() < dt * (2 + d.item.r * 3)) this.fx.glow(d.pos.x + (Math.random() - 0.5) * 0.6, d.pos.y, d.pos.z + (Math.random() - 0.5) * 0.6, 0, 0.8 + Math.random(), 0, d.c, 0.09, 1); }
-      if (this.host && (d.t > 150 || d.pos.y < -5)) { this.tell({ t: 'gone', id: d.id }); this.gone(d.id); }
+      if (this.host && (d.t > (d.worth > 1 ? 180 : 80) || d.pos.y < -5)) { this.tell({ t: 'gone', id: d.id }); this.gone(d.id); }
     }
   }
   openCrate(x, y, z) {
-    if (!this.host) { this.tell({ t: 'open', x, y, z }); return; } const id = this.world.get(x, y, z); if (id !== B.crate && id !== B.goldcrate) return; const gold = id === B.goldcrate; this.edit([x, y, z, 0]);
-    const o = crateLoot(gold, Math.random), best = Math.max(...o.map((i) => (rated(i.id) ? i.r : 0))); for (const i of o) { const a = Math.random() * 6.28; this.spawnDrop(i, V(x + 0.5, y + 0.6, z + 0.5), V(Math.cos(a) * 2.4, 5 + Math.random() * 2, Math.sin(a) * 2.4)); } const m = { t: 'fx', k: 'crate', p: [x + 0.5, y + 0.5, z + 0.5], r: best }; this.tell(m); this.playFx(m);
+    if (!this.host) { this.tell({ t: 'open', x, y, z }); return; } const r = CRATE[this.world.get(x, y, z)]; if (r < 0) return; this.edit([x, y, z, 0]);
+    const o = crateLoot(r); for (const i of o) { const a = Math.random() * 6.28; this.spawnDrop(i, V(x + 0.5, y + 0.6, z + 0.5), V(Math.cos(a) * 2.4, 5 + Math.random() * 2, Math.sin(a) * 2.4)); } const m = { t: 'fx', k: 'crate', p: [x + 0.5, y + 0.5, z + 0.5], r }; this.tell(m); this.playFx(m);
   }
   playFx(m) {
     const p = vec(m.p), c = rgb(RAR[num(m.r, 0, 5) | 0].c).map((v) => v * v); switch (m.k) {
       case 'crate': this.fx.sparks(p.x, p.y, p.z, c, 40, 6, 0.16); this.fx.ring(p.x, p.y, p.z, 3, c); this.fx.light(p.x, p.y + 1, p.z, c.map((v) => v * 6), 12, 0.9); this.audio.play('crate', p); this.audio.play('loot', p, (m.r | 0) / 2.5); break;
+      case 'cspawn': this.fx.ring(p.x, p.y - 0.4, p.z, 2.2 + m.r * 0.4, c, 0.6); this.fx.sparks(p.x, p.y, p.z, c, 16 + m.r * 8, 4, 0.13); this.fx.light(p.x, p.y + 1, p.z, c.map((v) => v * 4), 8, 0.7); this.audio.play('pad', p, 0.5); break;
       case 'ring': this.fx.ring(p.x, p.y, p.z, num(m.s, 0, 20, 4), Array.isArray(m.c) ? m.c.slice(0, 3).map((v) => num(v, 0, 9)) : c, 0.55); if (m.a) this.audio.play(String(m.a), p); break;
       case 'bolt': { const q = vec(m.q); this.fx.bolt(p, q, m.c === 1 ? [0.75, 0.3, 1] : [0.55, 0.78, 1], num(m.l, 0, 1, 0.2)); this.audio.play(m.a === 'thunder' ? 'thunder' : 'zap', q); if (m.a === 'thunder') { this.fx.shake = Math.max(this.fx.shake, 0.4 / (1 + q.distanceTo(this.me.pos) * 0.05)); this.R.fx.flash = Math.max(this.R.fx.flash, 0.22 / (1 + q.distanceTo(this.me.pos) * 0.05)); } break; }
       case 'dash': for (let i = 0; i < 16; i++) { const q = vec(m.q), t = i / 16; this.fx.glow(lerp(p.x, q.x, t), lerp(p.y, q.y, t) + Math.random(), lerp(p.z, q.z, t), 0, 0.5, 0, c, 0.3, 0.45); } this.audio.play('swing', p); break;
@@ -244,8 +254,15 @@ export class Game {
   fxAll(m) { m.t = 'fx'; this.tell(m); this.playFx(m); }
 
   // ---- supply drops ----
-  supply() { const hs = [...this.actors.values()].filter((a) => !a.bot), h = hs[(Math.random() * hs.length) | 0]; for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, d = 14 + Math.random() * 24, x = Math.floor(h.pos.x + Math.cos(a) * d), z = Math.floor(h.pos.z + Math.sin(a) * d); if (!this.world.loaded(x, z)) continue; const y = this.world.top(x, z) + 1; if (y < SEA || y > WH - 4) continue; this.tell({ t: 'supply', x, y, z }); this.supplyFx(x, y, z); return; } }
-  supplyFx(x, y, z) { this.ui.toast('Supply drop incoming. Follow the golden beam!'); this.audio.play('horn'); const k = `${x},${y},${z}`; this.beams.set(k, this.fx.beam(x + 0.5, y, z + 0.5, [1, 0.72, 0.15], 90, 0.6, 1)); const n = 50; for (let i = 0; i < n; i++) this.after(i * 0.05, () => { const t = i / n, py = lerp(y + 70, y, t * t); for (let j = 0; j < 3; j++) this.fx.glow(x + 0.5 + Math.random() * 0.5, py, z + 0.5, 0, 3, 0, [1, 0.6, 0.15], 0.7, 0.7); }); this.after(n * 0.05, () => { if (this.host) this.edit([x, y, z, B.goldcrate]); this.boomFx(V(x + 0.5, y, z + 0.5), 2); }); this.after(160, () => this.dropBeam(k)); }
+  supply() { const hs = [...this.actors.values()].filter((a) => !a.bot), h = hs[(Math.random() * hs.length) | 0]; for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, d = 14 + Math.random() * 24, x = Math.floor(h.pos.x + Math.cos(a) * d), z = Math.floor(h.pos.z + Math.sin(a) * d); if (!this.world.loaded(x, z)) continue; const y = this.world.top(x, z) + 1; if (y < SEA || y > WH - 4) continue; this.tell({ t: 'supply', x, y, z }); const q = Math.random(); this.supplyFx(x, y, z, q < 0.5 ? 3 : q < 0.87 ? 4 : 5); return; } }
+  /** Keep random crates appearing around the fight, and refill the arena. */
+  spawnCrate() {
+    this.crates = this.crates.filter(([x, y, z]) => !this.world.loaded(x, z) || CRATE[this.world.get(x, y, z)] >= 0); const w = this.world; let x, y, z;
+    if (Math.random() < 0.35 && w.loaded(0, 0)) { const [sx, sz] = SLOTS[(Math.random() * SLOTS.length) | 0]; if (w.get(sx, 49, sz) || !SOLID[w.get(sx, 48, sz)]) return; x = sx; y = 49; z = sz; }
+    else { if (this.crates.length > 22) return; const l = [...this.actors.values()].filter((a) => !a.dead), h = l[(Math.random() * l.length) | 0]; if (!h) return; for (let k = 0; ; k++) { if (k > 10) return; const a = Math.random() * 6.28, d = 14 + Math.random() * 40; x = Math.floor(h.pos.x + Math.cos(a) * d); z = Math.floor(h.pos.z + Math.sin(a) * d); if (!w.loaded(x, z)) continue; y = w.top(x, z) + 1; if (y > SEA && y < WH - 4 && !SOLID[w.get(x, y, z)] && w.get(x, y, z) !== B.water && CRATE[w.get(x, y - 1, z)] < 0) break; } }
+    let q = Math.random(), r = 0; for (const c of [0.36, 0.28, 0.19, 0.1, 0.05, 0.02]) { if ((q -= c) < 0) break; r = Math.min(5, r + 1); } this.edit([x, y, z, CRATES[r]], true); this.crates.push([x, y, z]); this.fxAll({ k: 'cspawn', p: [x + 0.5, y + 0.5, z + 0.5], r });
+  }
+  supplyFx(x, y, z, r = 4) { this.ui.toast('Supply drop incoming. Follow the golden beam!'); this.audio.play('horn'); const k = `${x},${y},${z}`; this.beams.set(k, this.fx.beam(x + 0.5, y, z + 0.5, [1, 0.72, 0.15], 90, 0.6, 1)); const n = 50; for (let i = 0; i < n; i++) this.after(i * 0.05, () => { const t = i / n, py = lerp(y + 70, y, t * t); for (let j = 0; j < 3; j++) this.fx.glow(x + 0.5 + Math.random() * 0.5, py, z + 0.5, 0, 3, 0, [1, 0.6, 0.15], 0.7, 0.7); }); this.after(n * 0.05, () => { if (this.host) this.edit([x, y, z, CRATES[r]]); this.boomFx(V(x + 0.5, y, z + 0.5), 2); }); this.after(160, () => this.dropBeam(k)); }
   dropBeam(k) { const b = this.beams.get(k); if (b) { this.scene.remove(b); b.material.dispose(); this.beams.delete(k); } }
 
   // ---- movement of owned actors ----
@@ -260,7 +277,7 @@ export class Game {
     if (a.ground || a.fly || wet || i.x || i.z) { const fast = !a.ground && Math.hypot(v.x, v.z) > sp * 1.15 ? 0.25 : 1; v.x += (wx - v.x) * k * fast; v.z += (wz - v.z) * k * fast; } a.kbT = Math.max(0, (a.kbT ?? 0) - dt);
     if (a.fly) v.y += ((i.jump ? 10 : i.sneak ? -10 : 0) - v.y) * k; else if (a.climb) { v.y = i.jump || a.hitWall ? 4 : i.sneak ? -3.4 : Math.max(v.y - 20 * dt, -1.2); } else if (wet || lava) { v.y += (i.jump ? 15 : i.sneak ? -12 : -4) * dt; v.y *= Math.exp(-2.6 * dt); if (i.jump && a.hitWall) v.y = 6; } else v.y -= 27 * dt;
     v.y = Math.max(v.y, -58); const jv = 8.8 + (a.buffs.jump > 0 ? 3.6 : 0);
-    if (a.ground) a.jumps = 0; if (i.jump && !a.fly && a.stun <= 0) { if (a.ground && !wet) { v.y = jv; a.ground = false; if (i.sprint) { v.x *= 1.12; v.z *= 1.12; } a.jl = 0.25; } else if (!a.jh && !wet && !a.climb && a.jl <= 0 && a.jumps < a.sumE('leap')) { a.jumps++; v.y = jv; this.fx.ring(p.x, p.y, p.z, 1.2, [0.5, 0.9, 1], 0.3); this.audio.play('pad', p, 0.4); } } a.jh = i.jump; a.jl = Math.max(0, (a.jl ?? 0) - dt);
+    if (a.ground) a.jumps = 0; if (i.jump && !a.fly && a.stun <= 0) { if (a.ground && !wet) { v.y = jv; a.ground = false; if (i.sprint) { v.x *= 1.12; v.z *= 1.12; } a.jl = 0.1; } else if (!a.jh && !wet && !a.climb && a.jl <= 0 && !(a === this.me && this.creative) && a.jumps < 1 + a.sumE('leap')) { a.jumps++; v.y = jv * 0.95; if (i.x || i.z) { v.x += (wx - v.x) * 0.6; v.z += (wz - v.z) * 0.6; } this.airJump(a); this.tell({ t: 'dj', id: a.id }); } } a.jh = i.jump; a.jl = Math.max(0, (a.jl ?? 0) - dt);
     const was = a.ground, fall = v.y, ox = p.x, oz = p.z; a.stepped = 0;
     moveBody(w, a, dt); if (a.sneak && was && !a.ground && v.y <= 0) { const nx = p.x, nz = p.z, sup = (x, z) => !w.free(x, p.y - 0.6, z, 0.28, 0.5); if (!sup(nx, nz)) { if (sup(nx, oz)) p.z = oz; else if (sup(ox, nz)) p.x = ox; else { p.x = ox; p.z = oz; } v.x = v.z = 0; } }
     if (a === this.me && a.stepped) this.stepY = (this.stepY ?? 0) - a.stepped;
@@ -269,6 +286,7 @@ export class Game {
     if (a.ground && at(p.y - 0.2) === B.jumppad) { v.y = 19; const d = a.dir; v.x += d.x * 5; v.z += d.z * 5; a.ground = false; a.noFall = 2.5; this.fx.ring(p.x, p.y + 0.1, p.z, 2, [0.3, 1, 0.65]); this.audio.play('pad', p); } a.noFall = Math.max(0, (a.noFall ?? 0) - dt);
     if (a.ground && !wet) { a.stepD += Math.hypot(p.x - ox, p.z - oz); if (a.stepD > 2.1) { a.stepD = 0; if (!a.sneak) { this.audio.play('step:' + (gs?.snd ?? 'stone'), p, a === this.me ? 0.6 : 0.8); if (i.sprint && gs?.id) for (let q = 0; q < 2; q++) this.fx.cube(p.x, p.y + 0.05, p.z, (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 2, this.fx.color(gs.id), 0.05, 0.5); } } }
   }
+  airJump(a) { const p = a.pos; a.ch.fl = 0; this.fx.ring(p.x, p.y, p.z, 1.3, [0.5, 0.9, 1], 0.3); for (let k = 0; k < 10; k++) { const q = k * 0.628; this.fx.glow(p.x, p.y + 0.05, p.z, Math.cos(q) * 3, -1, Math.sin(q) * 3, [0.6, 0.85, 1], 0.16, 0.35); } this.audio.play('pad', p, 0.4); }
   landed(a, f) { const m = a.slamming; if (m) return; const ff = a.sumE('feather') * 0.3, d = (f - 15) * 3.6 * Math.max(0, 1 - ff); if (a.noFall > 0 || d < 1 || (a === this.me && this.creative)) return; this.hurt(a, null, d, V(0, 0, 0), { true: 1, w: 'fall' }); this.audio.play('thud', a.pos); if (f > 21 && !a.dead) this.rag(a, V(a.vel.x, 2, a.vel.z), 1.3, 0.1); }
   hazards(a, dt) {
     const w = this.world, p = a.pos, c = a.center, id = w.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z)), un = w.get(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z)); a.hz = (a.hz ?? 0) - dt; if (id === B.water) a.burn = 0;
@@ -282,7 +300,7 @@ export class Game {
     for (const a of [...this.actors.values()]) this.updateActor(a, dt);
     this.updateProj(dt); this.updateDrops(dt); this.updateVortex(dt);
     for (const c of this.corpses) { c.t -= dt; c.ch.rag?.update(dt, this.world, { corpse: true }); c.ch.update(dt, { pos: c.ch.P[0] }, this.world); if (c.t < 0) { const h = c.ch.P[1]; for (let i = 0; i < 18; i++) this.fx.glow(h.x, h.y, h.z, (Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3, [0.5, 0.55, 0.65], 0.2, 0.7); c.ch.dispose(); } } this.corpses = this.corpses.filter((c) => c.t >= 0);
-    if (this.host) { if ((this.supplyT -= dt) < 0) { this.supplyT = 95; this.supply(); } } if (this.over > 0 && (this.over -= dt) <= 0) { this.over = 0; for (const a of this.actors.values()) a.kills = a.deaths = 0; this.ui.scores(); this.ui.toast('New round. First to ' + WIN + ' kills wins.'); }
+    if (this.host) { if ((this.supplyT -= dt) < 0) { this.supplyT = 95; this.supply(); } if ((this.crateT -= dt) < 0) { this.crateT = 9 + Math.random() * 6; this.spawnCrate(); } } if (this.over > 0 && (this.over -= dt) <= 0) { this.over = 0; for (const a of this.actors.values()) a.kills = a.deaths = 0; this.ui.scores(); this.ui.toast('New round. First to ' + WIN + ' kills wins.'); }
     this.netTick(dt);
   }
   updateActor(a, dt) {

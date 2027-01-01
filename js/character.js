@@ -165,6 +165,7 @@ export class Character {
     if (a.draw > 0) { j('aR', 1.5 + aim, 0.3, 0); j('eR', 0.05, 0, 0); j('aL', 1.45 + aim, 0.85, 0); j('eL', 0.5 + a.draw * 1.5, 0, 0); T[4] += 0.3; fast = 22; }
     if (a.stun) { j('head', -0.35, s(t * 3) * 0.4, s(t * 5) * 0.2); j('aR', 0.1, 0, 0.1); j('aL', 0.1, 0, -0.1); }
     if (this.emote) { const E = EMOTES[this.emote]; this.et += dt; if (this.et > E.d || sp > 1.5 || this.swing >= 0) this.emote = null; else { E.f(this.et, j, o); fast = 20; } }
+    if (this.fl >= 0) { this.fl += dt / 0.46; if (this.fl >= 1 || a.ground || a.swim) this.fl = -1; else { const q = smooth(0, 1, this.fl), u = s(q * PI); o.flip = -q * 2 * PI; for (const n of ['lR', 'lL']) T[J[n] * 3] = lerp(T[J[n] * 3], 1.7, u); for (const n of ['kR', 'kL']) T[J[n] * 3] = lerp(T[J[n] * 3], -2, u); fast = 24; } } // somersault on a double jump
     const k = 1 - Math.exp(-dt * fast); for (let i = 0; i < C.length; i++) C[i] += wrapA(T[i] - C[i]) * k;
     this.cy += (o.y - this.cy) * (1 - Math.exp(-dt * 20)); this.cx += (o.x - this.cx) * k;
     // spring layer: hit reactions and landing squash
@@ -187,6 +188,11 @@ export class Character {
     else if (k === 'smash') { R(1, lerp(0.35, -0.65, e), 0, 0); R(3, lerp(3, 0.45, e) + aim * 0.3, -0.25, 0); R(5, lerp(3, 0.45, e) + aim * 0.3, 0.25, 0); R(4, lerp(0.8, 0.05, e), 0, 0); R(6, lerp(0.8, 0.05, e), 0, 0); }
     else if (k === 'stab') { R(1, 0, lerp(-0.6, 0.5, e), 0); R(3, lerp(0.4, 1.55, e) + aim, 0, 0); R(4, lerp(2, 0, e), 0, 0); }
     else if (k === 'left') { R(1, -0.1, lerp(0.6, -0.7, e), 0); R(5, lerp(2.2, 0.5, e) + aim * 0.5, lerp(0.7, -0.9, e), lerp(-0.7, 0.3, e)); R(6, lerp(0.9, 0.1, e), 0, 0); }
+    else if (k === 'sweep') { R(1, -0.2, lerp(-1.15, 1.2, e), 0.1); R(3, 1.3 + aim * 0.5, lerp(-1.1, 1.1, e), lerp(0.9, -0.5, e)); R(4, lerp(0.7, 0, e), 0, 0); R(5, 0.5, 0, lerp(-0.4, -1.1, e)); this.addR(7, 0.35 * e, 0, 0); this.addR(9, -0.35 * e, 0, 0); }
+    else if (k === 'thrust') { R(1, lerp(0.1, -0.4, e), lerp(-0.8, 0.6, e), 0); R(3, lerp(0.2, 1.6, e) + aim, 0, 0); R(4, lerp(2.2, 0, e), 0, 0); R(5, -0.7, 0, -0.5); this.addR(7, -0.4 * e, 0, 0); this.addR(9, 0.7 * e, 0, 0); this.addR(10, -0.5 * e, 0, 0); }
+    else if (k === 'over') { R(1, lerp(0.4, -0.6, e), lerp(-0.2, 0.2, e), 0); R(3, lerp(3.2, 0.3, e) + aim * 0.4, 0, 0.1); R(4, lerp(1, 0, e), 0, 0); R(5, lerp(1.4, -0.4, e), 0, -0.3); }
+    else if (k === 'rise') { R(1, lerp(-0.5, 0.25, e), lerp(-0.5, 0.4, e), 0); R(3, lerp(-0.5, 2.8, e), 0, lerp(0.5, -0.1, e)); R(4, lerp(0.6, 0, e), 0, 0); R(5, 0.3, 0, -0.4); }
+    else if (k === 'jab') { R(1, 0, lerp(0.35, -0.5, e), 0); R(5, lerp(0.9, 1.55, e) + aim * 0.8, 0, 0); R(6, lerp(1.8, 0.05, e), 0, 0); }
     else if (k === 'spin') { R(3, 1.4, 0, 1.2); R(5, 1.4, 0, -1.2); this.bodyYaw += 0.42; }
     else if (k === 'cast') { R(3, lerp(2.6, 1.5, e) + aim, 0, 0); R(4, lerp(0.9, 0, e), 0, 0); R(5, 0.9, 0, -0.5); }
     else if (k === 'recoil') { this.addR(3, (1 - w) * 0.5, 0, 0); this.addR(1, (1 - w) * 0.12, 0, 0); }

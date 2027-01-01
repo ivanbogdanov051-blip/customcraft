@@ -96,8 +96,8 @@ add('geode', { n: 'Geode Block', h: 1.5, tool: 'pick', snd: 'glass', l: 5, cat: 
 add('workbench', { n: 'Workbench', t: ['workbench_top', 'workbench_side', 'oak_planks'], h: 1.5, tool: 'axe', snd: 'wood', use: 'craft', cat: 'Utility' });
 add('enchanter', { n: 'Enchanting Altar', t: ['enchanter_top', 'enchanter_side', 'obsidian'], h: 4, tool: 'pick', l: 9, use: 'enchant', cat: 'Utility' });
 add('forge', { n: 'Rarity Forge', t: ['forge_top', 'forge_side', 'basalt'], h: 4, tool: 'pick', l: 11, use: 'forge', cat: 'Utility' });
-add('crate', { n: 'Loot Crate', t: ['crate_top', 'crate_side'], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate' });
-add('goldcrate', { n: 'Golden Crate', t: ['goldcrate_top', 'goldcrate_side'], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate', l: 10 });
+add('crate', { n: 'Common Crate', t: ['crate_top', 'crate_side'], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate' });
+add('goldcrate', { n: 'Legendary Crate', t: ['goldcrate_top', 'goldcrate_side'], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate', l: 10 });
 add('tnt', { n: 'TNT', t: ['tnt_top', 'tnt_side'], h: 0.3, snd: 'grass', use: 'tnt', cat: 'Utility' });
 add('jumppad', { n: 'Launch Pad', t: ['jumppad_top', 'plate'], h: 1, snd: 'metal', l: 7, cat: 'Utility' });
 add('scaffold', { n: 'Scaffold', h: 0.3, tool: 'axe', snd: 'wood', pass: 'cut', shape: SHAPE.FRAME, solid: false, climb: true, cat: 'Utility' });
@@ -125,12 +125,19 @@ for (const [m, n] of [['oak_planks', 'Oak'], ['cobble', 'Cobble'], ['stonebrick'
   for (let i = 0; i < 4; i++) add(m + '_stair' + i, { ...o, n: n + ' Stairs', shape: SHAPE.ST0 + i, drop: m + '_stair0', cat: i ? null : 'Building' });
 }
 
+// more crates (kept last so block ids in saved worlds stay the same)
+for (const [k, n, l] of [['uncommon', 'Uncommon', 4], ['rare', 'Rare', 7], ['epic', 'Epic', 9], ['mythic', 'Mythic', 13]])
+  add('crate_' + k, { n: n + ' Crate', t: ['crate_' + k, 'crate_' + k], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate', l });
+
 export const NB = BLOCKS.length;
 if (NB > 255) throw new Error('too many blocks');
 const u8 = (f) => Uint8Array.from({ length: 256 }, (_, i) => (i < NB ? +f(BLOCKS[i]) : 0));
 export const OPAQUE = u8((b) => b.opaque), SOLID = u8((b) => b.solid), LIGHT = u8((b) => b.light), SHP = u8((b) => b.shape);
 // Light lost when passing through. 15 = blocked.
 export const ATTEN = u8((b) => (b.opaque ? 15 : b.key === 'water' ? 2 : b.pass === 'cut' && b.shape === 0 ? 2 : 1));
+/** Crate blocks by rarity, and the reverse: block id -> rarity, or -1 when it is not a crate. */
+export const CRATES = [B.crate, B.crate_uncommon, B.crate_rare, B.crate_epic, B.goldcrate, B.crate_mythic];
+export const CRATE = new Int8Array(256).fill(-1); CRATES.forEach((id, r) => (CRATE[id] = r));
 export const ISORE = u8((b) => b.ore !== null);
 
 // Collision boxes per shape, in block-local space.

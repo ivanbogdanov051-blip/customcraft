@@ -1,6 +1,6 @@
 // Deterministic terrain: same seed -> same world on every client.
 import { Simplex, mulberry, hash3, rand3, clamp, lerp, smooth } from './noise.js';
-import { B, CH, WH, SEA, OPAQUE } from './blocks.js';
+import { B, CH, WH, SEA, OPAQUE, CRATES } from './blocks.js';
 
 export const BIOMES = [
   'Ocean', 'Beach', 'Plains', 'Forest', 'Cherry Grove', 'Birch Woods', 'Snowy Tundra', 'Frozen Taiga', 'Desert',
@@ -177,7 +177,7 @@ export class Gen {
           else if (cryst) { if (r < 0.35) data[i] = B.geode; if (r < 0.07) data[up] = B.crystal_bud; }
           else if (y < 16 && r < 0.18) data[i] = B.magma;
           else if (r < 0.008) data[up] = B.glowshroom;
-          else if (r < 0.012 && y > 12) data[up] = B.crate;
+          else if (r < 0.012 && y > 12) data[up] = this.crateAt(wx, y + 1, wz);
         } else if (data[i - 256] === 0 && y > 12) {
           if (cryst && r < 0.3) data[i] = B.geode;
           else if (lush && r < 0.5) { data[i] = B.moss; if (r < 0.03) data[i - 256] = B.shroom_cap; }
@@ -207,6 +207,8 @@ export class Gen {
     vein(3, B.gravel, 10, 60, 22);
   }
 
+  /** Which rarity a placed crate gets. Good spots (towers, dungeons, islands) start at Rare. */
+  crateAt(x, y, z, good) { let r = rand3(this.seed ^ 0x5bd1e9, x, y, z); const w = good ? [0, 0, 0.44, 0.33, 0.18, 0.05] : [0.44, 0.3, 0.16, 0.07, 0.025, 0.005]; for (let i = 0; i < 6; i++) if ((r -= w[i]) < 0) return CRATES[i]; return CRATES[good ? 2 : 0]; }
   islands(data, ox, oz) {
     for (let z = 0; z < CH; z++) for (let x = 0; x < CH; x++) {
       const wx = ox + x, wz = oz + z;
@@ -216,7 +218,7 @@ export class Gen {
       const base = 96, up = Math.round(Math.min(n * 16, 3)), dn = Math.round(n * 60 + this.det.n2(wx / 5, wz / 5) * 2);
       for (let y = base - dn; y <= base + up; y++) data[idx(x, y, z)] = y === base + up ? B.grass : y > base + up - 3 ? B.dirt : B.stone;
       const r = rand3(this.seed, wx, 77, wz);
-      if (n > 0.1 && r < 0.006) data[idx(x, base + up + 1, z)] = B.goldcrate;
+      if (n > 0.1 && r < 0.006) data[idx(x, base + up + 1, z)] = this.crateAt(wx, base + up + 1, wz, true);
       else if (r < 0.3) data[idx(x, base + up + 1, z)] = r < 0.03 ? B.flower_blue : B.tallgrass;
     }
   }
@@ -354,7 +356,7 @@ export class Gen {
 
   structures(data, cx, cz) {
     const ox = cx * CH, oz = cz * CH;
-    const set = (x, y, z, b) => { x -= ox; z -= oz; if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 0 && y < WH) data[idx(x, y, z)] = b; };
+    const set = (x, y, z, b) => { if (b === B.crate || b === B.goldcrate) b = this.crateAt(x, y, z, b === B.goldcrate); x -= ox; z -= oz; if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 0 && y < WH) data[idx(x, y, z)] = b; };
     const box = (x0, y0, z0, x1, y1, z1, b) => {
       for (let y = y0; y <= y1; y++) for (let z = Math.max(z0, oz); z <= Math.min(z1, oz + 15); z++) for (let x = Math.max(x0, ox); x <= Math.min(x1, ox + 15); x++) set(x, y, z, b);
     };
