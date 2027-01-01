@@ -2,6 +2,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { B, BLOCKS, SHAPE } from './blocks.js';
 import { blockIcon } from './textures.js';
+import { sprite } from './sprites.js';
 import { patch, entUniforms } from './render.js';
 import { clamp } from './noise.js';
 
@@ -9,22 +10,43 @@ export const RAR = [
   { n: 'Common', c: '#b9bec9', w: 50, m: 1 }, { n: 'Uncommon', c: '#62d860', w: 27, m: 1.15 }, { n: 'Rare', c: '#3fa2ff', w: 14, m: 1.35 },
   { n: 'Epic', c: '#b665ff', w: 6, m: 1.6 }, { n: 'Legendary', c: '#ffb02e', w: 2.4, m: 1.9 }, { n: 'Mythic', c: '#ff3f70', w: 0.6, m: 2.3 },
 ];
-export const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+const matCol = (m) => MATS[m]?.c;
+export const rgb = (h) => { const n = parseInt(h.length === 4 ? h.slice(1).replace(/./g, "$&$&") : h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
 
-export const ENCH = {
-  sharp: { n: 'Sharpness', max: 5, on: 'melee', d: '+12% damage per level' }, flame: { n: 'Flame', max: 3, on: 'weapon', d: 'Sets targets on fire' }, knock: { n: 'Knockback', max: 3, on: 'weapon', d: 'Sends ragdolls flying' },
-  leech: { n: 'Lifesteal', max: 3, on: 'weapon', d: 'Heals 7% of damage per level' }, storm: { n: 'Thunder', max: 3, on: 'weapon', d: 'Chance to chain lightning' }, frost: { n: 'Frostbite', max: 3, on: 'weapon', d: 'Slows targets' },
-  crit: { n: 'Precision', max: 4, on: 'weapon', d: '+6% critical chance per level' }, boom: { n: 'Explosive', max: 3, on: 'ranged', d: 'Shots explode' }, multi: { n: 'Multishot', max: 3, on: 'ranged', d: '+1 projectile per level' }, home: { n: 'Seeker', max: 2, on: 'ranged', d: 'Shots curve to enemies' },
-  eff: { n: 'Efficiency', max: 5, on: 'tool', d: '+25% mining speed per level' }, fort: { n: 'Fortune', max: 3, on: 'tool', d: 'Chance for extra drops' }, smelt: { n: 'Molten Touch', max: 1, on: 'tool', d: 'Bonus XP and glowing sparks from ores' },
-  prot: { n: 'Protection', max: 4, on: 'armour', d: '-4% damage taken per level' }, thorn: { n: 'Thorns', max: 3, on: 'armour', d: 'Reflects damage' }, vital: { n: 'Vitality', max: 4, on: 'armour', d: '+5 max health per level' }, regen: { n: 'Regeneration', max: 2, on: 'armour', d: 'Heal over time' },
-  swift: { n: 'Swiftness', max: 3, on: 'armour', d: '+6% speed per level' }, leap: { n: 'Leaping', max: 2, on: 'armour', d: '+1 mid-air jump per level' }, feather: { n: 'Feather Fall', max: 3, on: 'armour', d: '-30% fall damage per level' },
+/** What an item can be made of. d and rate only count for weapons that choose a material; the other perks also work on tools.
+ *  raw is what it costs, t is the perk in plain words, arm the perk when it is armour. */
+export const MATP = {
+  wood: { n: 'Wooden', raw: '#planks', d: 0.75, rate: 0.72, t: 'Light: attacks 40% faster, hits softer' }, stone: { n: 'Stone', raw: 'cobble', d: 0.9, kb: 1.7, t: 'Heavy: knocks enemies back 70% further' }, iron: { n: 'Iron', raw: 'iron', d: 1, crit: 0.1, t: 'Precise: 10% more critical hits' },
+  gold: { n: 'Golden', raw: 'gold', d: 0.95, room: 3, t: 'Magical: holds 3 more enchantment levels', arm: 'Magical: holds 3 more enchantment levels' }, emerald: { n: 'Emerald', raw: 'emerald', d: 1.1, t: 'Lucky: comes with one extra enchantment', arm: 'Lucky: comes with one extra enchantment' }, diamond: { n: 'Diamond', raw: 'diamond', d: 1.3, t: 'Sharp: 30% more damage' },
+  crystal: { n: 'Crystal', raw: 'crystal', d: 1.05, cd: 0.6, t: 'Arcane: its ability is ready 40% sooner', arm: 'Arcane: abilities are ready 7% sooner per piece' }, ruby: { n: 'Ruby', raw: 'ruby', d: 1.15, burns: 1, t: 'Burning: sets enemies on fire', arm: 'Fireproof: 25% less fire and lava damage per piece' }, sapphire: { n: 'Sapphire', raw: 'sapphire', d: 1.15, chill: 1, t: 'Freezing: slows enemies down', arm: 'Cold: slows whoever hits you up close' },
+  obsidian: { n: 'Obsidian', raw: 'obsidian', d: 1.45, rate: 1.15, t: 'Brutal: 45% more damage, a little slower', arm: 'Solid: 18% less fire, lava and explosion damage per piece' }, mythril: { n: 'Mythril', raw: 'mythril', d: 1.2, speed: 0.2, t: 'Swift: you move 20% faster while holding it', arm: 'Swift: you move 5% faster per piece' }, bone: { n: 'Dragonbone', raw: 'bone', d: 1.3, leech: 0.12, t: 'Hungry: heals you for 12% of the damage you deal', arm: 'Alive: 10 more health per piece' },
 };
+export const MATK = Object.keys(MATP);
+/** t(level) says in plain words what the enchantment does. on: which items can have it. p: needs a real projectile. */
+export const ENCH = {
+  // anything you hold
+  quick: { n: 'Quicksilver', max: 3, on: 'held', t: (l) => `You run ${l * 20}% faster while holding this` },
+  // every weapon
+  flame: { n: 'Wildfire', max: 3, on: 'weapon', t: (l) => `Burns the target for ${(1 + l * 1.2).toFixed(1)} seconds, and the fire jumps to everyone close to them` }, frost: { n: 'Deep Freeze', max: 3, on: 'weapon', t: (l) => `Every ${['', '4th', '3rd', '2nd'][l]} hit freezes the target solid` }, storm: { n: 'Chain Lightning', max: 3, on: 'weapon', t: (l) => `Every hit arcs lightning to ${l + 1} more enemies` },
+  leech: { n: 'Vampire', max: 3, on: 'weapon', t: (l) => `Heals you for ${5 + l * 10}% of the damage you deal` }, exec: { n: 'Executioner', max: 3, on: 'weapon', t: (l) => `Instantly finishes anyone left below ${6 + l * 6}% health` }, knock: { n: 'Skylauncher', max: 3, on: 'weapon', t: (l) => `Every hit throws the target ${['', '3', '6', '9'][l]} blocks into the air` }, corpse: { n: 'Corpse Bomb', max: 2, on: 'weapon', t: (l) => `Whoever you defeat explodes ${l > 1 ? 'in a huge blast' : ''} and hurts everyone around them`.replace('  ', ' ') },
+  // melee
+  lunge: { n: 'Dash Strike', max: 3, on: 'melee', t: (l) => `Every swing dashes you forward${['', '', ', far', ', very far'][l]}` }, phase: { n: 'Phase Strike', max: 2, on: 'melee', t: (l) => `Swinging teleports you to the enemy you look at, up to ${5 + l * 4} blocks away` }, wave: { n: 'Blade Wave', max: 3, on: 'melee', t: (l) => `Every swing shoots ${l > 1 ? l + ' flying blades' : 'a flying blade'}` }, echo: { n: 'Echo', max: 3, on: 'melee', t: (l) => `Every hit strikes again a moment later for ${20 + l * 20}% damage` }, rage: { n: 'Berserk', max: 3, on: 'melee', t: (l) => `The more hurt you are, the faster you swing: up to ${l * 60}% faster` }, titan: { n: 'Titan Size', max: 3, on: 'melee', t: (l) => `The weapon grows: ${(l * 1.2).toFixed(1)} blocks more reach and wider swings` },
+  // ranged
+  auto: { n: 'Machine Gun', max: 3, on: 'ranged', t: (l) => `Hold to fire nonstop, ${(1 + l * 0.9).toFixed(1)}× as fast. Bows need no drawing. Each shot is a third weaker` }, tele: { n: 'Warp Shot', max: 2, on: 'ranged', p: 1, t: (l) => `Shots teleport right in front of the enemy you aim at, up to ${15 + l * 15} blocks away` }, home: { n: 'Seeker', max: 2, on: 'ranged', p: 1, t: (l) => (l > 1 ? 'Shots turn hard and chase enemies' : 'Shots curve after enemies') }, multi: { n: 'Multishot', max: 3, on: 'ranged', p: 1, t: (l) => `Fires ${l} more at once` },
+  boom: { n: 'Explosive', max: 3, on: 'ranged', p: 1, t: (l) => `Every shot explodes, ${(1 + l * 0.8).toFixed(1)} blocks wide` }, bounce: { n: 'Ricochet', max: 3, on: 'ranged', p: 1, t: (l) => `Shots bounce ${l + 1} times off walls and from enemy to enemy` }, ghost: { n: 'Ghost Shot', max: 1, on: 'ranged', p: 1, t: () => 'Shots fly straight through walls' }, split: { n: 'Splinter', max: 2, on: 'ranged', p: 1, t: (l) => `Shots burst into ${2 + l * 3} splinters when they hit` }, rain: { n: 'Downpour', max: 2, on: 'ranged', p: 1, t: (l) => `Every hit calls ${l + 2} more shots down from the sky` }, swap: { n: 'Switcheroo', max: 1, on: 'ranged', p: 1, t: () => 'You swap places with whoever you hit (every 2 seconds)' },
+  // tools
+  eff: { n: 'Overdrive', max: 3, on: 'tool', t: (l) => `Mines ${l + 1} times as fast` }, fort: { n: 'Fortune', max: 3, on: 'tool', t: (l) => `Ores give ${l + 1} times as much` }, ores: { n: 'Ore Magnet', max: 3, on: 'tool', t: (l) => `Breaking any block also rips out ores within ${1 + l * 2} blocks` }, blast: { n: 'Blast Mining', max: 2, on: 'tool', t: (l) => `Every block you break blows out a ball ${l * 2 + 3} blocks wide. Sneak to switch it off` }, midas: { n: 'Midas Touch', max: 2, on: 'tool', t: (l) => `${l * 6}% of the blocks you mine turn into coins` },
+  // armour
+  ward: { n: 'Force Field', max: 2, on: 'armour', t: (l) => `Swallows one whole hit every ${15 - l * 3} seconds` }, life: { n: 'Second Life', max: 2, on: 'armour', t: (l) => `A deadly hit leaves you alive and blasts enemies away, once every ${110 - l * 25} seconds` }, dodge: { n: 'Blink Dodge', max: 2, on: 'armour', t: (l) => `${l * 10}% chance to teleport out of an attack` }, cloak: { n: 'Storm Cloak', max: 2, on: 'armour', t: (l) => `Lightning strikes back at whoever hits you for ${8 + l * 6} damage` }, thorn: { n: 'Thorns', max: 3, on: 'armour', t: (l) => `Returns ${l * 25}% of melee damage to the attacker` }, aura: { n: 'Fire Aura', max: 2, on: 'armour', t: (l) => `Burns enemies within ${(2.2 + l * 0.6).toFixed(1)} blocks of you` },
+  regen: { n: 'Troll Blood', max: 2, on: 'armour', t: (l) => `Heals ${(l * 2.4).toFixed(1)} health every second, even in a fight` }, trail: { n: 'Afterburner', max: 2, on: 'armour', t: (l) => `Sprint ${l * 12}% faster and leave a trail of fire` }, leap: { n: 'Air Walker', max: 2, on: 'armour', t: (l) => `${l} more jump${l > 1 ? 's' : ''} in mid-air` }, jet: { n: 'Jetpack', max: 2, on: 'armour', t: (l) => `Keep holding jump in the air to fly up for ${(0.5 + l * 0.7).toFixed(1)} seconds` }, spider: { n: 'Spider Climb', max: 1, on: 'armour', t: () => 'Walk into a wall to climb it' }, feather: { n: 'Meteor Boots', max: 1, on: 'armour', t: () => 'No fall damage. Landing from high up hurts enemies instead' }, shade: { n: 'Shadow Step', max: 1, on: 'armour', t: () => 'Sneaking makes you invisible' }, magnet: { n: 'Magnet', max: 2, on: 'armour', t: (l) => `Pulls in items from ${(2.6 + l * 2.5).toFixed(0)} blocks away` },
+};
+const OLD = { sharp: 'echo', crit: 'rage', prot: 'ward', vital: 'life', swift: 'trail', smelt: 'midas' }; // enchantments from older saves
+export const roman = (v) => ['', 'I', 'II', 'III', 'IV', 'V'][v] ?? v;
 
 export const ITEMS = {};
 const it = (id, d) => { ITEMS[id] = { id, max: 64, ...d }; };
 
-const MATS = { wood: { n: 'Wooden', t: 0, c: ['#8a6236', '#b98a50', '#5c3f20'], sp: 2, d: 4 }, stone: { n: 'Stone', t: 1, c: ['#8c8f96', '#b9bcc4', '#5e6168'], sp: 3.6, d: 5 }, iron: { n: 'Iron', t: 2, c: ['#cfd6e0', '#ffffff', '#8b95a5'], sp: 5.5, d: 6.5 }, gold: { n: 'Golden', t: 2, c: ['#ffcf3f', '#fff2a8', '#c98a14'], sp: 8.5, d: 6 }, diamond: { n: 'Diamond', t: 3, c: ['#46e0e8', '#c8ffff', '#1f9fb0'], sp: 8, d: 8 } };
-export const TIER_MATS = MATS;
+const MATS = { wood: { n: 'Wooden', t: 0, c: ['#8a6236', '#b98a50', '#5c3f20'], sp: 2, d: 4 }, stone: { n: 'Stone', t: 1, c: ['#8c8f96', '#b9bcc4', '#5e6168'], sp: 3.6, d: 5 }, iron: { n: 'Iron', t: 2, c: ['#cfd6e0', '#ffffff', '#8b95a5'], sp: 5.5, d: 6.5 }, gold: { n: 'Golden', t: 2, c: ['#ffcf3f', '#fff2a8', '#c98a14'], sp: 8.5, d: 6 }, diamond: { n: 'Diamond', t: 3, c: ['#46e0e8', '#c8ffff', '#1f9fb0'], sp: 8, d: 8 }, emerald: { n: 'Emerald', t: 3, c: ['#2fc46a', '#b0ffd0', '#127a3c'], sp: 9.5, d: 7 }, obsidian: { n: 'Obsidian', t: 3, c: ['#4a3a78', '#a890e8', '#1e1634'], sp: 7, d: 9.5 }, crystal: { n: 'Crystal', t: 3, c: ['#b04aff', '#f0c8ff', '#6a1cb0'], sp: 9, d: 7.5 }, ruby: { n: 'Ruby', t: 3, c: ['#e0284a', '#ffb0bc', '#8a0f28'], sp: 8, d: 8.5 }, sapphire: { n: 'Sapphire', t: 3, c: ['#2f62e8', '#b8ccff', '#15308a'], sp: 8, d: 8.5 }, mythril: { n: 'Mythril', t: 3, c: ['#8fe0d0', '#ecfffa', '#4a8f88'], sp: 11, d: 9 }, bone: { n: 'Dragonbone', t: 3, c: ['#eadfc0', '#fffaf0', '#a8825a'], sp: 9, d: 10 } };
 for (const [m, M] of Object.entries(MATS)) {
   it('sword_' + m, { n: M.n + ' Sword', k: 'melee', kit: 'sword', mat: m, dmg: M.d + 2, rate: 0.42, reach: 3.3, kb: 5, swing: 'slash', ab: 'whirl', max: 1 });
   it('pick_' + m, { n: M.n + ' Pickaxe', k: 'tool', tool: 'pick', kit: 'pick', mat: m, tier: M.t, speed: M.sp, dmg: M.d - 1, rate: 0.5, reach: 3, kb: 3.5, swing: 'mine', ab: 'drill', max: 1 });
@@ -45,37 +67,75 @@ W('icestaff', 'Glacier Staff', 'ranged', { dmg: 7, rate: 0.36, proj: 'ice', spee
 W('stormstaff', 'Tempest Staff', 'ranged', { dmg: 8, rate: 0.55, beam: 1, reach: 26, kb: 4, ab: 'thunder', cast: 1 });
 W('ragcannon', 'Ragdoll Cannon', 'ranged', { dmg: 4, rate: 0.9, proj: 'flop', speed: 40, kb: 22, rag: 1, ab: 'vortex' });
 W('gauntlet', 'Gravity Gauntlet', 'ranged', { dmg: 6, rate: 0.5, grab: 1, reach: 18, kb: 30, ab: 'pulse', cast: 1 });
-W('grapple', 'Grappling Hook', 'gear', { rate: 0.5, grapple: 1, reach: 34, dmg: 2, kb: 2 });
-W('wand', "Builder's Wand", 'gear', { rate: 0.2, wand: 1, dmg: 2, kb: 2 });
+W('rapier', 'Duelist Rapier', 'melee', { dmg: 7.5, rate: 0.27, reach: 3.9, kb: 3, swing: 'stab', ab: 'flurry', crit: 0.15 });
+W('mace', 'Morning Star', 'melee', { dmg: 14, rate: 0.85, reach: 3.4, kb: 11, swing: 'smash', ab: 'fissure', stagger: 1, big: 1 });
+W('halberd', 'Dragon Halberd', 'melee', { dmg: 12, rate: 0.74, reach: 4.7, kb: 8, swing: 'slash', ab: 'breath', arc: 1, big: 1 });
+W('whip', 'Viper Whip', 'melee', { dmg: 6, rate: 0.45, reach: 6.6, kb: 2, swing: 'slash', ab: 'yank', venom: 3 });
+W('pan', 'Frying Pan', 'melee', { dmg: 8, rate: 0.6, reach: 3.1, kb: 18, swing: 'smash', ab: 'bonk' });
+W('fish', 'Slap Fish', 'melee', { dmg: 4, rate: 0.3, reach: 3.3, kb: 20, swing: 'slash', ab: 'fishstorm', info: 'Barely hurts. Sends people flying anyway.' });
+W('shield', 'Tower Shield', 'melee', { dmg: 6, rate: 0.6, reach: 2.9, kb: 10, swing: 'stab', ab: 'bash', guard: 0.5, info: 'Hold it and face your attacker to block.' });
+W('crossbow', 'Siege Crossbow', 'ranged', { dmg: 26, rate: 1.25, proj: 'quarrel', speed: 80, kb: 9, pierce: 2, ab: 'snipe', gun: 1 });
+W('rattler', 'Rattler', 'ranged', { dmg: 2.6, rate: 0.09, proj: 'pellet', speed: 75, spread: 0.035, kb: 1, ab: 'overdrive', gun: 1 });
+W('boomerang', 'Ember Boomerang', 'ranged', { dmg: 11, rate: 0.9, proj: 'rang', speed: 27, kb: 7, ab: 'trirang', cast: 1, info: 'Comes back, and can hit again on the way.' });
+W('phoenixbow', 'Phoenix Bow', 'ranged', { dmg: 16, rate: 0.3, proj: 'arrow', speed: 50, draw: 0.85, kb: 6, ab: 'firebird', burns: 2 });
+W('venomstaff', 'Venom Staff', 'ranged', { dmg: 6, rate: 0.45, proj: 'venom', speed: 34, kb: 2, ab: 'cloud', cast: 1, venom: 3.5 });
+W('petalstaff', 'Blossom Staff', 'ranged', { dmg: 7, rate: 0.42, proj: 'petal', speed: 38, kb: 2, ab: 'bloom', cast: 1, leech: 0.3 });
+W('cometstaff', 'Comet Staff', 'ranged', { dmg: 10, rate: 0.7, proj: 'fire', speed: 32, kb: 5, aoe: 2.2, ab: 'meteor', cast: 1 });
+W('glider', 'Sky Glider', 'gear', { rate: 0.4, glide: 1, dmg: 2, kb: 2, info: 'Hold it while falling to fly where you look. Sneak to drop.' });
+W('radar', 'Crate Radar', 'gear', { rate: 0.4, radar: 1, dmg: 2, kb: 2, info: 'Hold it to see the nearest crates on your compass.' });
+W('grapple', 'Grappling Hook', 'gear', { info: 'Pulls you to blocks, or players to you.',  rate: 0.5, grapple: 1, reach: 34, dmg: 2, kb: 2 });
+W('wand', "Builder's Wand", 'gear', { info: 'Use it on a wall to extend the wall with matching blocks.', rate: 0.2, wand: 1, dmg: 2, kb: 2 });
 
-const ARM = { leather: ['Leather', '#8a5a34', 1.2], iron: ['Iron', '#c8d0da', 2.2], gold: ['Golden', '#f4c542', 2], diamond: ['Diamond', '#4ddbe0', 3] };
+const ARM = { leather: ['Leather', '#8a5a34', 1.2], iron: ['Iron', '#c8d0da', 2.2], gold: ['Golden', '#f4c542', 2], diamond: ['Diamond', '#4ddbe0', 3], emerald: ['Emerald', '#2fc46a', 2.7], obsidian: ['Obsidian', '#4a3a78', 3.3], crystal: ['Crystal', '#b04aff', 2.6], ruby: ['Ruby', '#e0284a', 2.9], sapphire: ['Sapphire', '#2f62e8', 2.9], mythril: ['Mythril', '#8fe0d0', 3.1], bone: ['Dragonbone', '#eadfc0', 3.4] };
 ['helmet', 'chest', 'legs', 'boots'].forEach((s, i) => { for (const [m, [n, c, a]] of Object.entries(ARM)) it(`${s}_${m}`, { n: `${n} ${['Helmet', 'Chestplate', 'Leggings', 'Boots'][i]}`, k: 'armour', slot: i, arm: a * [1, 1.9, 1.5, 0.9][i], color: c, mat: m, max: 1, loot: m === 'leather' ? 0 : 0.6 }); });
 
-const food = (id, n, hp, o = {}) => it(id, { n, k: 'use', heal: hp, time: 0.9, max: 16, ...o });
+const food = (id, n, hp, o = {}) => it(id, { n, k: 'use', heal: hp, time: 0.9, max: 16, ...o, buffs: o.buffs ?? (o.buff ? [o.buff] : []), buff: o.buffs?.[0] ?? o.buff });
 food('apple', 'Apple', 18); food('berries', 'Berries', 10, { max: 64 }); food('bread', 'Bread', 28); food('goldapple', 'Golden Apple', 60, { buff: ['regen', 8], max: 8 });
 food('potion_heal', 'Health Potion', 50, { time: 0.45, max: 4 }); food('potion_speed', 'Speed Potion', 0, { buff: ['speed', 20], time: 0.45, max: 4 }); food('potion_power', 'Strength Potion', 0, { buff: ['power', 20], time: 0.45, max: 4 }); food('potion_jump', 'Leaping Potion', 0, { buff: ['jump', 20], time: 0.45, max: 4 });
-it('grenade', { n: 'Grenade', k: 'throw', proj: 'grenade', speed: 20, dmg: 24, aoe: 4.5, max: 16, rate: 0.5 }); it('pearl', { n: 'Warp Pearl', k: 'throw', proj: 'pearl', speed: 27, max: 8, rate: 0.5 });
-it('bp_tower', { n: 'Instant Watchtower', k: 'bp', bp: 'tower', max: 4 }); it('bp_bridge', { n: 'Instant Bridge', k: 'bp', bp: 'bridge', max: 8 }); it('bp_fort', { n: 'Instant Fort', k: 'bp', bp: 'fort', max: 4 }); it('bp_house', { n: 'Instant House', k: 'bp', bp: 'house', max: 4 });
-for (const [id, n] of [['coal', 'Coal'], ['iron', 'Iron'], ['gold', 'Gold'], ['emerald', 'Emerald'], ['diamond', 'Diamond'], ['crystal', 'Arcane Crystal'], ['stick', 'Stick']]) it(id, { n, k: 'mat', max: 99 });
-for (const b of BLOCKS) if (b.cat) ITEMS[b.key] = { id: b.key, n: b.name, k: 'block', block: b.id, max: 99 };
+food('cookie', 'Berry Cookie', 8, { time: 0.35, max: 64 }); food('stew', 'Mushroom Stew', 38, { max: 8 }); food('honeycake', 'Honey Cake', 30, { buff: ['speed', 10], max: 8 }); food('glowpie', 'Glowberry Pie', 42, { buff: ['regen', 6], max: 8 }); food('chili', 'Dragon Chili', 6, { buff: ['power', 12] });
+food('megaapple', 'Enchanted Golden Apple', 100, { buffs: [['regen', 12], ['power', 12], ['stone', 12]], max: 4 });
+for (const [id, n, b] of [['stone', 'Stoneskin Potion', 20], ['ghost', 'Invisibility Potion', 15], ['haste', 'Haste Potion', 40], ['ore', 'Ore Sight Potion', 40], ['feather', 'Feather Potion', 45]]) food('potion_' + id, n, 0, { buff: [id, b], time: 0.45, max: 4 });
+const bomb = (id, n, info, o) => it(id, { n, k: 'throw', proj: id, speed: 21, max: 16, rate: 0.5, bomb: 1, info, ...o });
+bomb('snowball', 'Snowball', 'Stings a little and slows for a moment.', { dmg: 3, rate: 0.2, speed: 27, max: 64 }); bomb('frostbomb', 'Frost Bomb', 'Freezes everyone nearby in place.', { dmg: 10, aoe: 4.5 }); bomb('firebomb', 'Fire Bomb', 'Bursts and leaves the ground burning for 5 seconds.', { dmg: 12, aoe: 3.2 });
+bomb('voidbomb', 'Black Hole Bomb', 'Opens a black hole that sucks everyone in, then explodes.', { dmg: 9, aoe: 9, max: 4 }); bomb('stormbottle', 'Storm in a Bottle', 'Calls five lightning strikes where it lands.', { dmg: 12, aoe: 6, max: 8 }); bomb('boingbomb', 'Boing Bomb', 'No damage to you. Launches everyone sky-high, you included.', { dmg: 2, aoe: 5 });
+it('grenade', { info: 'Bounces, then explodes and throws ragdolls around.',  n: 'Grenade', k: 'throw', proj: 'grenade', speed: 20, dmg: 24, aoe: 4.5, max: 16, rate: 0.5 }); it('pearl', { info: 'Teleports you to where it lands.', n: 'Warp Pearl', k: 'throw', proj: 'pearl', speed: 27, max: 8, rate: 0.5 });
+it('bp_tower', { n: 'Instant Watchtower', k: 'bp', bp: 'tower', max: 4 }); it('bp_bridge', { n: 'Instant Bridge', k: 'bp', bp: 'bridge', max: 8 }); it('bp_fort', { n: 'Instant Fort', k: 'bp', bp: 'fort', max: 4 }); it('bp_house', { n: 'Instant House', k: 'bp', bp: 'house', max: 4 }); it('bp_stairs', { n: 'Instant Stairway', k: 'bp', bp: 'stairs', max: 8 }); it('bp_bunker', { n: 'Instant Bunker', k: 'bp', bp: 'bunker', max: 4 }); it('bp_pyramid', { n: 'Instant Pyramid', k: 'bp', bp: 'pyramid', max: 4 });
+for (const [k, t] of Object.entries({ tower: 'an 11-block lookout tower you can climb', bridge: 'a 22-block bridge with torches', fort: 'a stone fort with walls and corner towers', house: 'a furnished house with a roof', stairs: 'a staircase 16 blocks up', bunker: 'a closed stone bunker around you with a workbench inside', pyramid: 'a hollow sandstone pyramid' })) ITEMS['bp_' + k].info = `Builds ${t}. You see its outline before you place it.`;
+for (const [id, n] of [['coal', 'Coal'], ['iron', 'Iron'], ['gold', 'Gold'], ['emerald', 'Emerald'], ['diamond', 'Diamond'], ['crystal', 'Arcane Crystal'], ['stick', 'Stick'], ['ruby', 'Ruby'], ['sapphire', 'Sapphire'], ['mythril', 'Mythril Ingot'], ['bone', 'Dragon Bone']]) it(id, { n, k: 'mat', max: 99 });
+it('coin', { n: 'Coins', k: 'mat', max: 9999, info: 'Spend them in the shop. You drop them when you die, like everything else.' });
+for (const [k, t] of [['ruby', 'Sometimes found while mining any ore.'], ['sapphire', 'Sometimes found while mining any ore.'], ['mythril', 'Rarely found while mining deep ores.'], ['bone', 'Found in good crates, or buy it in the shop.']]) ITEMS[k].info = t;
+for (const b of BLOCKS) if (b.cat) ITEMS[b.key] = { id: b.key, n: b.name, k: 'block', block: b.id, max: 99, info: { craft: 'Stand near it to craft gear with better odds of a high rarity.', enchant: 'Use it to add or reroll enchantments.', forge: 'Use it to raise an item to the next rarity.', tnt: 'Use it to light it, then run.' }[b.use] ?? { jumppad: 'Launches whoever steps on it into the air.', scaffold: 'You can climb it.', torch: 'Lights up the dark.', magma: 'Hot: burns your feet unless you sneak.', cactus: 'Hurts to touch.', ice: 'Slippery.' }[b.key] ?? (b.light > 8 ? 'Gives off light.' : undefined) };
 
 export const isBlock = (i) => ITEMS[i?.id]?.k === 'block';
 export const rated = (id) => ITEMS[id]?.max === 1;
 export const mk = (id, n = 1, r = 0, e = null) => ({ id, n, r, e });
-const classOf = (d) => d.k === 'melee' ? ['weapon', 'melee'] : d.k === 'ranged' ? ['weapon', 'ranged'] : d.k === 'tool' ? ['tool', 'melee'] : d.k === 'armour' ? ['armour'] : [];
-export const enchantsFor = (id) => { const c = classOf(ITEMS[id]); return Object.keys(ENCH).filter((k) => c.includes(ENCH[k].on) || (ENCH[k].on === 'weapon' && c.includes('weapon'))); };
+/** Weapons that come in different materials. Tools and armour have one item per material instead. */
+export const hasMat = (id) => ITEMS[id]?.loot === 1 && (ITEMS[id].k === 'melee' || ITEMS[id].k === 'ranged');
+export const matOf = (i) => MATP[i?.m ?? ITEMS[i?.id]?.mat];
+export const nameOf = (i) => (i.m ? MATP[i.m].n + ' ' : '') + ITEMS[i.id].n;
+/** Changes whenever an item has to be redrawn. */
+export const itemKey = (i) => (i ? [i.id, i.r, i.m, i.a, JSON.stringify(i.e ?? 0)].join() : '');
+export const roomOf = (i) => 2 + i.r * 2 + (matOf(i)?.room ?? 0);
+const classOf = (d) => d.k === 'melee' ? ['held', 'weapon', 'melee'] : d.k === 'ranged' ? ['held', 'weapon', 'ranged'] : d.k === 'tool' ? ['held', 'tool', ...(d.tool === 'axe' ? ['melee'] : [])] : d.k === 'armour' ? ['armour'] : d.k === 'gear' ? ['held'] : [];
+const pickOf = (a, rnd) => a[(rnd() * a.length) | 0];
+/** Better rarities lean towards better materials. */
+const rollMat = (r, rnd) => MATK[clamp(Math.floor(r * 1.5 + rnd() * 5), 0, MATK.length - 1)];
+export const enchantsFor = (id) => { const d = ITEMS[id], c = classOf(d); return Object.keys(ENCH).filter((k) => c.includes(ENCH[k].on) && !(ENCH[k].p && !d.proj) && !(d.grab && k === 'auto') && !(id === 'boomerang' && (k === 'bounce' || k === 'ghost'))); };
 export function rollRarity(luck = 0, rnd = Math.random) { const w = RAR.map((r, i) => r.w * (1 + luck * i * 0.8)); let x = rnd() * w.reduce((a, b) => a + b); for (let i = 0; i < 6; i++) if ((x -= w[i]) <= 0) return i; return 0; }
-export function addEnchant(item, rnd = Math.random) { const o = enchantsFor(item.id).filter((k) => (item.e?.[k] ?? 0) < ENCH[k].max); if (!o.length) return null; const k = o[(rnd() * o.length) | 0]; item.e = { ...item.e, [k]: (item.e?.[k] ?? 0) + 1 }; return k; }
+export function addEnchant(item, rnd = Math.random) { const o = enchantsFor(item.id).filter((k) =>  (item.e?.[k] ?? 0) < ENCH[k].max); if (!o.length) return null; const k = o[(rnd() * o.length) | 0]; item.e = { ...item.e, [k]: (item.e?.[k] ?? 0) + 1 }; return k; }
 /** Make an item with a random (or fixed) rarity and matching enchantments. */
-export function roll(id, luck = 0, r = null, rnd = Math.random) {
-  const i = mk(id, 1, 0); if (!rated(id)) return i; i.r = r ?? rollRarity(luck, rnd);
-  let n = [0, 0.6, 1.5, 2.5, 4, 6][i.r]; n = (n | 0) + (rnd() < n % 1 ? 1 : 0); while (n-- > 0) addEnchant(i, rnd); return i;
+export function roll(id, luck = 0, r = null, rnd = Math.random, m = null) {
+  const i = mk(id, 1, 0); if (!rated(id)) return i; i.r = r ?? rollRarity(luck, rnd); if (hasMat(id)) i.m = m ?? rollMat(i.r, rnd); rollAbility(i, rnd);
+  let n = [0.3, 1, 2, 3, 4.5, 7][i.r]; n = (n | 0) + (rnd() < n % 1 ? 1 : 0) + ((i.m ?? ITEMS[id].mat) === 'emerald' ? 1 : 0); while (n-- > 0) addEnchant(i, rnd); return i;
 }
 export const ench = (i, k) => i?.e?.[k] ?? 0;
+/** Which abilities an item can get. About a third of the time it is the one it is known for. */
+export function abilityPool(id) { const d = ITEMS[id]; if (!d?.ab) return []; return [...new Set([d.ab, ...(d.k === 'tool' ? POOL[d.tool] : d.k === 'ranged' ? [...POOL.ranged, ...(d.spread ? ['overdrive'] : [])] : POOL.melee)])]; }
+export function rollAbility(i, rnd = Math.random, not = null) { const d = ITEMS[i.id], p = abilityPool(i.id).filter((k) => k !== not); if (!p.length) return; i.a = rnd() < 0.34 && d.ab !== not ? d.ab : pickOf(p, rnd); }
 /** Combined numbers for an item instance. */
 export function stat(i) {
-  const d = ITEMS[i?.id] ?? { dmg: 2, rate: 0.35, reach: 3, kb: 3.5, swing: 'punch' }, m = RAR[i?.r ?? 0].m;
-  return { ...d, dmg: (d.dmg ?? 2) * m * (1 + ench(i, 'sharp') * 0.12), rate: (d.rate ?? 0.4) / (1 + (i?.r ?? 0) * 0.05), reach: (d.reach ?? 3) + (i?.r ?? 0) * 0.08, kb: (d.kb ?? 3) * (1 + ench(i, 'knock') * 0.4), crit: 0.05 + (i?.r ?? 0) * 0.02 + ench(i, 'crit') * 0.06, leech: (d.leech ?? 0) + ench(i, 'leech') * 0.07 };
+  const d = ITEMS[i?.id] ?? { dmg: 2, rate: 0.35, reach: 3, kb: 3.5, swing: 'punch' }, r = i?.r ?? 0, m = RAR[r].m, P = d.k === 'armour' ? {} : matOf(i) ?? {}, own = i?.m ? P : {}, au = ench(i, 'auto'), le = ench(i, 'leech');
+  return { ...d, dmg: (d.dmg ?? 2) * m * (own.d ?? 1) * (au ? 0.67 : 1), rate: ((d.rate ?? 0.4) * (own.rate ?? 1)) / (1 + r * 0.05) / (1 + au * 0.9), reach: (d.reach ?? 3) + r * 0.08 + ench(i, 'titan') * 1.2, kb: (d.kb ?? 3) * (P.kb ?? 1), crit: 0.05 + (d.crit ?? 0) + (P.crit ?? 0) + r * 0.02, leech: (d.leech ?? 0) + (P.leech ?? 0) + (le ? 0.05 + le * 0.1 : 0), burns: (d.burns ?? 0) + (P.burns ?? 0), chill: P.chill ?? 0 };
 }
 /** What a tool digs: Common 1 block, Rare 3x3 + X-ray, Mythic 5x5x3 ... */
 export const DIG = [{ r: 0, d: 1, s: 1 }, { r: 0, d: 1, s: 1.6 }, { r: 1, d: 1, s: 4.5, x: 12 }, { r: 1, d: 2, s: 6, x: 17, vein: 1 }, { r: 2, d: 2, s: 8, x: 22, vein: 1 }, { r: 2, d: 3, s: 12, x: 30, vein: 1 }];
@@ -87,20 +147,44 @@ export const ABIL = {
   dash: { n: 'Flash Step', min: 0, cd: 4, d: 'Dash forward, cutting everything in the way' }, slam: { n: 'Meteor Slam', min: 0, cd: 8, d: 'Leap, then shatter the ground' }, reap: { n: 'Soul Reap', min: 0, cd: 9, d: 'Drag enemies in and steal their health' }, throw: { n: 'Storm Throw', min: 0, cd: 5, d: 'Hurl the spear; lightning strikes where it lands' }, blink: { n: 'Shadow Step', min: 0, cd: 6, d: 'Teleport behind your target' },
   volley: { n: 'Arrow Volley', min: 1, cd: 7, d: 'Fire a fan of arrows' }, rocketjump: { n: 'Recoil Jump', min: 0, cd: 5, d: 'Blast yourself through the air' }, cluster: { n: 'Cluster Bomb', min: 1, cd: 10, d: 'Rocket that splits into grenades' }, firering: { n: 'Inferno Ring', min: 0, cd: 8, d: 'A burst of fire around you' }, icewall: { n: 'Ice Wall', min: 0, cd: 8, d: 'Raise a wall of ice and chill nearby enemies' },
   thunder: { n: 'Thunderstorm', min: 0, cd: 9, d: 'Call lightning where you aim' }, vortex: { n: 'Black Hole', min: 1, cd: 12, d: 'Pulls in and ragdolls everyone nearby' }, pulse: { n: 'Shockwave', min: 0, cd: 6, d: 'Hurl away everything in front of you' },
+  flurry: { n: 'Hundred Stabs', min: 0, cd: 6, d: 'Eight lightning-fast stabs; the last one sends them flying' }, fissure: { n: 'Fissure', min: 0, cd: 8, d: 'Split the ground in a line and launch everyone on it' }, breath: { n: 'Dragon Breath', min: 0, cd: 9, d: 'Breathe a cone of fire that leaves the ground burning' }, yank: { n: 'Snake Snatch', min: 0, cd: 5, d: 'Grab an enemy from far away and pull them to you' }, bonk: { n: 'Bonk', min: 0, cd: 8, d: 'One huge hit that stuns. You will hear it' }, fishstorm: { n: 'Fish Storm', min: 0, cd: 7, d: 'Throw a whole shoal of fish' }, bash: { n: 'Shield Charge', min: 0, cd: 6, d: 'Charge ahead and bowl everyone over' },
+  snipe: { n: 'Deadeye', min: 0, cd: 8, d: 'One extremely fast bolt that goes through everyone in line' }, overdrive: { n: 'Overdrive', min: 0, cd: 10, d: 'Empty the whole magazine in one burst' }, trirang: { n: 'Triple Throw', min: 0, cd: 6, d: 'Throw three boomerangs at once' }, firebird: { n: 'Firebirds', min: 0, cd: 9, d: 'Release burning birds that chase enemies' }, cloud: { n: 'Toxic Cloud', min: 0, cd: 9, d: 'Cover an area in poison gas' }, bloom: { n: 'Full Bloom', min: 0, cd: 14, d: 'Heal yourself, cure poison and fire, and push enemies away' }, meteor: { n: 'Meteor Shower', min: 0, cd: 12, d: 'Call down meteors where you aim' },
+  orbit: { n: 'Blade Orbit', min: 0, cd: 11, d: 'Spinning blades circle you for 5 seconds and cut whoever comes close' }, timestop: { n: 'Time Stop', min: 0, cd: 15, d: 'Freeze everyone around you in place for 2 seconds' }, overload: { n: 'Overload', min: 0, cd: 16, d: 'Strength and speed for 7 seconds' }, tornado: { n: 'Tornado', min: 0, cd: 11, d: 'Send out a whirlwind that sucks people up' }, rewind: { n: 'Rewind', min: 0, cd: 13, d: 'Jump back to where you were 4 seconds ago, with the health you had then' }, bubble: { n: 'Bubble Shield', min: 0, cd: 17, d: 'Nothing can hurt you for 2.5 seconds' },
 };
-export const abilityOf = (i) => { const a = ITEMS[i?.id]?.ab; return a && i.r >= ABIL[a].min ? { id: a, ...ABIL[a], cd: ABIL[a].cd * (1 - i.r * 0.08) } : null; };
+const POOL = {
+  melee: ['whirl', 'leapchop', 'launch', 'dash', 'slam', 'reap', 'throw', 'blink', 'flurry', 'fissure', 'breath', 'yank', 'bonk', 'bash', 'orbit', 'timestop', 'overload', 'tornado', 'rewind', 'bubble', 'firering', 'thunder', 'pulse'],
+  ranged: ['volley', 'rocketjump', 'cluster', 'firering', 'icewall', 'thunder', 'vortex', 'pulse', 'snipe', 'trirang', 'firebird', 'cloud', 'bloom', 'meteor', 'blink', 'timestop', 'tornado', 'overload', 'rewind', 'bubble', 'orbit'],
+  pick: ['drill', 'whirl', 'slam', 'fissure', 'rewind', 'rocketjump', 'bubble'], axe: ['leapchop', 'whirl', 'slam', 'fissure', 'throw', 'orbit', 'overload'], shovel: ['launch', 'fissure', 'tornado', 'whirl', 'drill', 'pulse', 'bash'],
+};
+/** Special weapons always have their ability. Plain tools and swords need to be Uncommon, or Rare for the strongest digging one. */
+const unlock = (i, a) => (ITEMS[i.id].loot === 1 ? 0 : a === 'drill' ? 2 : 1);
+export const abilityOf = (i) => { const a = i?.a ?? ITEMS[i?.id]?.ab; return a && i.r >= unlock(i, a) ? { id: a, ...ABIL[a], cd: ABIL[a].cd * (1 - i.r * 0.08) * (matOf(i)?.cd ?? 1) } : null; };
 
+const BUFF = { regen: 'Regeneration', speed: 'Speed', power: 'Strength', jump: 'High jump', stone: 'Stoneskin', ghost: 'Invisibility', haste: 'Haste', ore: 'Ore sight', feather: 'Slow fall' };
+const BUFFT = { regen: 'heals you over time', speed: 'you run 35% faster', power: 'you deal 35% more damage', jump: 'you jump much higher', stone: 'you take 35% less damage', ghost: 'nobody can see you until you hit someone', haste: 'you mine twice as fast', ore: 'ores glow through walls', feather: 'you float down and take no fall damage' };
+export const buffName = (k) => BUFF[k] ?? k;
+const TYPE = { melee: 'Melee weapon', ranged: 'Ranged weapon', tool: 'Tool', armour: 'Armour', gear: 'Gadget', use: 'Food', throw: 'Throwable', bp: 'Instant building', mat: 'Material', block: 'Block' };
+const needName = (k) => (k === '#planks' ? 'Planks' : ITEMS[k].n), cap1 = (t) => t[0].toUpperCase() + t.slice(1);
+/** Everything there is to say about an item, in parts, for the item card. */
+export function details(i) {
+  const d = ITEMS[i.id], s = stat(i), D = { type: d.id.startsWith('potion') ? 'Potion' : TYPE[d.k], stats: [], notes: [], ab: null, ench: [], room: 0, make: null, uses: null }, S = (k, v) => D.stats.push([k, v]), N = (t) => D.notes.push(t);
+  if (['melee', 'ranged', 'tool'].includes(d.k)) { S('Damage', s.dmg.toFixed(1) + (d.count ? ' × ' + d.count : '')); S('Speed', `${(1 / (s.rate + (d.draw ?? 0))).toFixed(1)} a second`); S('Critical', Math.round(s.crit * 100) + '%'); if (d.k === 'melee') S('Reach', s.reach.toFixed(1) + ' blocks'); }
+  if (d.tool) { const g = DIG[i.r], w = g.r * 2 + 1; S('Mines', `${w}×${w}${g.d > 1 ? '×' + g.d : ''}`); S('Mining speed', (d.speed * g.s * (1 + ench(i, 'eff'))).toFixed(0) + '×'); if (d.tool === 'pick' && g.x) N(`X-ray: see ores through walls within ${g.x} blocks`); if (g.vein) N(d.tool === 'axe' ? 'Cuts down whole trees at once' : 'Mines whole ore veins at once'); else if (d.tool === 'axe' && i.r >= 1) N('Cuts down whole trees at once'); }
+  if (d.k === 'armour') { S('Armour', (d.arm * RAR[i.r].m).toFixed(1)); } { const P = matOf(i), plain = !i.m && P && !(P.room || P.burns || P.chill || P.cd || P.speed || P.leech || P.kb || P.crit || P === MATP.emerald), t = P && (d.k === 'armour' ? P.arm : plain ? null : P.t); if (t) D.mat = { n: P.n, t }; }
+  if (d.heal) S('Heals', d.heal + ' health'); for (const [k, t] of d.buffs ?? []) { S(BUFF[k], t + ' seconds'); N(`${BUFF[k]}: ${BUFFT[k]}`); }
+  if (d.aoe) S('Blast', (d.aoe * (d.k === 'ranged' ? 1 + i.r * 0.06 : 1)).toFixed(1) + ' blocks'); if (d.k === 'throw' && d.dmg) S('Damage', d.dmg); if (d.glide) { S('Glide speed', (9 + i.r * 1.3).toFixed(0) + ' blocks/s'); } if (d.radar) S('Range', 24 + i.r * 7 + ' blocks'); if (d.grapple) S('Range', 34 + i.r * 5 + ' blocks'); if (d.wand) S('Blocks at once', 'up to ' + [9, 16, 25, 49, 81, 169][i.r]); if (d.guard) S('Blocks', Math.round(Math.min(0.85, d.guard + i.r * 0.05) * 100) + '% from the front');
+  if (d.back) N('Double damage from behind'); if (d.stagger) N('Heavy hits knock enemies off their feet'); if (d.rag) N('Every hit turns the target into a ragdoll'); if (d.grab) N('Hold to grab a player or block, let go to throw it'); if (d.venom) N('Poisons whoever it hits'); if (d.burns) N('Sets whoever it hits on fire'); if (d.pierce) N(`Goes through ${d.pierce + i.r} enemies`); if (d.leech) N(`Heals you for ${Math.round(d.leech * 100)}% of the damage`); if (d.info) N(d.info);
+  if (d.k === 'block' && !d.info) N('Place it to build.');
+  const a = i.a ?? d.ab; if (a) { const u = unlock(i, a); D.ab = { n: ABIL[a].n, d: ABIL[a].d, cd: ABIL[a].cd * (1 - i.r * 0.08) * (matOf(i)?.cd ?? 1), at: i.r >= u ? null : RAR[u].n }; }
+  if (rated(i.id) && enchantsFor(i.id).length) { D.room = roomOf(i); for (const [k, v] of Object.entries(i.e ?? {})) if (ENCH[k]) D.ench.push({ n: ENCH[k].n, v, max: ENCH[k].max, t: ENCH[k].t(v) }); }
+  const rc = RECIPES.find((r) => r.out === i.id); if (rc) D.make = Object.entries(needOf(rc, i.m)).map(([k, n]) => `${n} ${needName(k)}`).join(', ') + (rc.n > 1 ? ` (makes ${rc.n})` : ''); else if (d.loot) D.make = 'Only found in crates';
+  if (!rated(i.id)) { const u = [...new Set(RECIPES.filter((r) => Object.keys(r.need).some((k) => k === i.id || (k === '#planks' && i.id.endsWith('_planks')))).map((r) => ITEMS[r.out].n))]; if (u.length) D.uses = u.slice(0, 6).join(', ') + (u.length > 6 ? ` and ${u.length - 6} more` : ''); }
+  return D;
+}
+/** The same as short lines, for the mouse-over box. */
 export function describe(i) {
-  const d = ITEMS[i.id], s = stat(i), L = [];
-  if (d.k === 'block') return ['Building block'];
-  if (d.k === 'melee' || d.k === 'ranged' || d.k === 'tool') L.push(`${s.dmg.toFixed(1)}${d.count ? ' × ' + d.count : ''} damage · ${(1 / s.rate).toFixed(1)}/s · ${Math.round(s.crit * 100)}% crit`);
-  if (d.tool) { const g = DIG[i.r], w = g.r * 2 + 1; L.push(`Mines ${w}×${w}${g.d > 1 ? '×' + g.d : ''} at ${(d.speed * g.s * (1 + ench(i, 'eff') * 0.25)).toFixed(0)}× speed`); if (d.tool === 'pick' && g.x) L.push(`X-ray: see ores within ${g.x} blocks`); if (g.vein) L.push(d.tool === 'axe' ? 'Fells whole trees' : 'Mines whole ore veins'); }
-  if (d.k === 'armour') L.push(`${(d.arm * RAR[i.r].m).toFixed(1)} armour`);
-  if (d.heal) L.push(`Restores ${d.heal} health`); if (d.buff) L.push(`${{ regen: 'Regeneration', speed: 'Speed', power: 'Strength', jump: 'High jump' }[d.buff[0]]} for ${d.buff[1]}s`);
-  if (d.back) L.push('Double damage from behind'); if (d.stagger) L.push('Heavy hits ragdoll enemies'); if (d.rag) L.push('Every hit ragdolls'); if (d.grapple) L.push('Pulls you to blocks, or players to you'); if (d.wand) L.push('Right-click a wall to extend it with matching blocks'); if (d.grab) L.push('Hold to grab a player or block, release to throw');
-  if (d.k === 'throw') L.push(d.proj === 'pearl' ? 'Teleports you where it lands' : 'Explodes and launches ragdolls'); if (d.k === 'bp') L.push('Right-click to build it instantly'); if (d.k === 'mat') L.push('Crafting material');
-  for (const [k, v] of Object.entries(i.e ?? {})) if (ENCH[k]) L.push(`✦ ${ENCH[k].n} ${['', 'I', 'II', 'III', 'IV', 'V'][v] ?? v} — ${ENCH[k].d}`);
-  const a = d.ab && ABIL[d.ab]; if (a) L.push(i.r >= a.min ? `◆ ${a.n}: ${a.d} (right-click)` : `◇ ${a.n} unlocks at ${RAR[a.min].n}`); return L;
+  const D = details(i), L = []; if (D.stats.length) L.push(D.stats.map(([k, v]) => `${k} ${v}`).join(' · ')); if (D.mat) L.push(D.mat.t); L.push(...D.notes); if (!L.length) L.push(D.type);
+  for (const e of D.ench) L.push(`✦ ${e.n} ${roman(e.v)}: ${e.t}`); if (D.ab) L.push(D.ab.at ? `◇ ${D.ab.n} unlocks at ${D.ab.at}` : `◆ ${D.ab.n}: ${cap1(D.ab.d)}`); return L;
 }
 
 export const armourLook = (i) => { if (!i) return null; const d = ITEMS[i.id]; return d?.k === 'armour' ? { color: rgb(d.color).map((v) => v ** 2.2), accent: rgb(RAR[i.r].c).map((v) => v ** 2.2), glow: i.r >= 2 ? 0.5 + i.r * 0.2 : 0 } : null; };
@@ -109,10 +193,15 @@ export const armourLook = (i) => { if (!i) return null; const d = ITEMS[i.id]; r
 export const RECIPES = []; const rc = (out, n, need) => RECIPES.push({ out, n, need });
 for (const w of ['oak', 'birch', 'pine', 'cherry']) rc(w + '_planks', 4, { [w + '_log']: 1 });
 rc('stick', 4, { '#planks': 2 }); rc('torch', 6, { stick: 1, coal: 1 });
-for (const [m, k] of [['wood', '#planks'], ['stone', 'cobble'], ['iron', 'iron'], ['gold', 'gold'], ['diamond', 'diamond']]) { rc('sword_' + m, 1, { [k]: 2, stick: 1 }); rc('pick_' + m, 1, { [k]: 3, stick: 2 }); rc('axe_' + m, 1, { [k]: 3, stick: 2 }); rc('shovel_' + m, 1, { [k]: 1, stick: 2 }); }
-['helmet', 'chest', 'legs', 'boots'].forEach((s, i) => { for (const m of ['iron', 'gold', 'diamond']) rc(`${s}_${m}`, 1, { [m]: [5, 8, 7, 4][i] }); });
+for (const [m, k] of [['wood', '#planks'], ['stone', 'cobble'], ['iron', 'iron'], ['gold', 'gold'], ['diamond', 'diamond'], ['emerald', 'emerald'], ['obsidian', 'obsidian'], ['crystal', 'crystal'], ['ruby', 'ruby'], ['sapphire', 'sapphire'], ['mythril', 'mythril'], ['bone', 'bone']]) { rc('sword_' + m, 1, { [k]: 2, stick: 1 }); rc('pick_' + m, 1, { [k]: 3, stick: 2 }); rc('axe_' + m, 1, { [k]: 3, stick: 2 }); rc('shovel_' + m, 1, { [k]: 1, stick: 2 }); }
+['helmet', 'chest', 'legs', 'boots'].forEach((s, i) => { for (const m of ['iron', 'gold', 'diamond', 'emerald', 'obsidian', 'crystal', 'ruby', 'sapphire', 'mythril', 'bone']) rc(`${s}_${m}`, 1, { [m]: [5, 8, 7, 4][i] }); });
 rc('katana', 1, { iron: 4, crystal: 2, stick: 1 }); rc('hammer', 1, { iron: 8, obsidian: 2, stick: 2 }); rc('scythe', 1, { iron: 4, emerald: 2, stick: 3 }); rc('spear', 1, { iron: 3, crystal: 1, stick: 4 }); rc('daggers', 1, { iron: 4, emerald: 1, stick: 2 });
 rc('bow', 1, { stick: 5, iron: 1 }); rc('blunderbuss', 1, { iron: 6, '#planks': 4, coal: 3 }); rc('launcher', 1, { iron: 10, tnt: 3, crystal: 1 }); rc('firestaff', 1, { magma: 4, crystal: 2, stick: 3 }); rc('icestaff', 1, { ice: 6, crystal: 2, stick: 3 }); rc('stormstaff', 1, { gold: 4, crystal: 3, stick: 3 }); rc('ragcannon', 1, { iron: 8, emerald: 3, crystal: 2 }); rc('gauntlet', 1, { gold: 6, diamond: 2, crystal: 4 }); rc('grapple', 1, { iron: 3, stick: 3 }); rc('wand', 1, { gold: 2, crystal: 1, stick: 2 });
+rc('rapier', 1, { iron: 4, gold: 2, stick: 1 }); rc('mace', 1, { iron: 7, cobble: 12, stick: 2 }); rc('halberd', 1, { iron: 6, emerald: 2, stick: 4 }); rc('whip', 1, { hay: 4, glowshroom: 2, stick: 2 }); rc('pan', 1, { iron: 6, stick: 1 }); rc('shield', 1, { '#planks': 6, iron: 5 }); rc('crossbow', 1, { iron: 5, stick: 6, crystal: 1 }); rc('rattler', 1, { iron: 12, gold: 4, coal: 8 }); rc('boomerang', 1, { '#planks': 4, gold: 3, magma: 1 }); rc('phoenixbow', 1, { gold: 6, magma: 3, stick: 5 }); rc('venomstaff', 1, { glowshroom: 4, crystal: 2, stick: 3 }); rc('petalstaff', 1, { flower_red: 4, crystal: 2, stick: 3 }); rc('cometstaff', 1, { magma: 6, crystal: 3, diamond: 1, stick: 3 }); rc('glider', 1, { stick: 6, hay: 4, iron: 1 }); rc('radar', 1, { iron: 4, gold: 2, crystal: 1 });
+rc('snowball', 8, { snow: 1 }); rc('frostbomb', 2, { ice: 2, coal: 2 }); rc('firebomb', 2, { glass: 1, magma: 1 }); rc('voidbomb', 1, { obsidian: 1, crystal: 2, coal: 2 }); rc('stormbottle', 2, { glass: 2, crystal: 1 }); rc('boingbomb', 3, { jumppad: 1, coal: 2 });
+rc('cookie', 6, { hay: 1, berries: 2 }); rc('stew', 1, { mushroom: 2 }); rc('honeycake', 1, { hay: 1, flower_yellow: 2 }); rc('glowpie', 1, { hay: 1, glowshroom: 1, berries: 3 }); rc('chili', 2, { berries: 4, magma: 1 }); rc('megaapple', 1, { goldapple: 1, emerald: 4, crystal: 2 });
+rc('potion_stone', 1, { glowshroom: 1, cobble: 8 }); rc('potion_ghost', 1, { glowshroom: 2, crystal: 1 }); rc('potion_haste', 1, { glowshroom: 1, gold: 1 }); rc('potion_ore', 1, { glowshroom: 1, coal: 4 }); rc('potion_feather', 1, { glowshroom: 1, flower_blue: 1, hay: 1 });
+rc('bp_stairs', 1, { '#planks': 12 }); rc('bp_bunker', 1, { stonebrick: 20, torch: 2 }); rc('bp_pyramid', 1, { sandstone: 32 });
 rc('workbench', 1, { '#planks': 4 }); rc('enchanter', 1, { obsidian: 4, diamond: 2, crystal: 1 }); rc('forge', 1, { cobble: 8, iron: 4, magma: 2 }); rc('tnt', 2, { sand: 4, coal: 3 }); rc('grenade', 3, { iron: 1, coal: 2 }); rc('pearl', 2, { crystal: 1, emerald: 1 }); rc('jumppad', 2, { iron: 3, crystal: 1 }); rc('scaffold', 8, { stick: 6 });
 rc('goldapple', 1, { apple: 1, gold: 4 }); rc('bread', 2, { hay: 1 }); rc('potion_heal', 1, { mushroom: 1, berries: 2 }); rc('potion_speed', 1, { glowshroom: 1, flower_yellow: 1 }); rc('potion_power', 1, { glowshroom: 1, flower_red: 1 }); rc('potion_jump', 1, { glowshroom: 1, flower_blue: 1 });
 rc('bp_bridge', 1, { '#planks': 12 }); rc('bp_tower', 1, { cobble: 24, '#planks': 8 }); rc('bp_fort', 1, { stonebrick: 24 }); rc('bp_house', 1, { '#planks': 24, glass: 2 });
@@ -121,21 +210,30 @@ for (const m of ['oak_planks', 'cobble', 'stonebrick', 'brick', 'marble', 'rooft
 for (const c of ['white', 'gray', 'black', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'brown']) rc('con_' + c, 8, { sand: 4, gravel: 4 });
 for (const c of ['red', 'blue', 'green', 'purple']) rc('glass_' + c, 4, { glass: 4 }); for (const c of ['cyan', 'magenta', 'amber', 'lime']) rc('neon_' + c, 4, { glass: 2, coal: 1, iron: 1 });
 
+/** What a recipe costs when the weapon is made from material m instead of iron. */
+export function needOf(r, m) { if (!m || !hasMat(r.out)) return r.need; const raw = MATP[m].raw, { iron = 0, ...o } = r.need, n = Math.max(3, Math.min(8, iron)); return { [raw]: n + (o[raw] ?? 0), ...Object.fromEntries(Object.entries(o).filter(([k]) => k !== raw)) }; }
+/** Recipes that only differ in material become one entry: {key, n: name, v: [{out, n, m, need}]}. */
+export const GROUPS = []; {
+  const KIT = { sword: 'Sword', pick: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', helmet: 'Helmet', chest: 'Chestplate', legs: 'Leggings', boots: 'Boots' }, by = new Map();
+  for (const r of RECIPES) { const d = ITEMS[r.out], k = d.mat ? r.out.split('_')[0] : null; if (k && KIT[k]) { if (!by.has(k)) { const g = { key: k, n: KIT[k], v: [] }; by.set(k, g); GROUPS.push(g); } by.get(k).v.push({ ...r, mat: d.mat }); } else if (hasMat(r.out)) GROUPS.push({ key: r.out, n: d.n, v: MATK.map((m) => ({ ...r, m, mat: m, need: needOf(r, m) })) }); else GROUPS.push({ key: r.out + RECIPES.indexOf(r), n: d.n, v: [r] }); }
+}
+
 // ---- loot ----
-const LOOTW = Object.values(ITEMS).filter((d) => d.loot === 1).map((d) => d.id), LOOTA = Object.values(ITEMS).filter((d) => d.loot === 0.6).map((d) => d.id), TOOLS = ['iron', 'gold', 'diamond'].flatMap((m) => ['sword_', 'pick_', 'axe_'].map((t) => t + m));
-const BASIC = [['apple', 4], ['bread', 3], ['torch', 12], ['iron', 5], ['grenade', 2], ['oak_planks', 32], ['cobble', 32]], GOOD = [['gold', 5], ['crystal', 2], ['pearl', 2], ['potion_heal', 1], ['potion_speed', 1], ['potion_jump', 1], ['grenade', 4], ['tnt', 2], ['bp_bridge', 1], ['bp_tower', 1]], BEST = [['diamond', 4], ['crystal', 5], ['goldapple', 2], ['potion_power', 1], ['emerald', 3], ['bp_fort', 1], ['bp_house', 1], ['tnt', 4]];
+const LOOTW = Object.values(ITEMS).filter((d) => d.loot === 1).map((d) => d.id), LOOTA = Object.values(ITEMS).filter((d) => d.loot === 0.6).map((d) => d.id), TOOLS = ['iron', 'gold', 'diamond', 'emerald', 'obsidian', 'crystal', 'ruby', 'sapphire', 'mythril', 'bone'].flatMap((m) => ['sword_', 'pick_', 'axe_'].map((t) => t + m));
+const BASIC = [['apple', 4], ['bread', 3], ['torch', 12], ['iron', 5], ['grenade', 2], ['oak_planks', 32], ['cobble', 32], ['cookie', 6], ['snowball', 16]], GOOD = [['gold', 5], ['crystal', 2], ['pearl', 2], ['potion_heal', 1], ['potion_speed', 1], ['potion_jump', 1], ['grenade', 4], ['tnt', 2], ['bp_bridge', 1], ['bp_tower', 1], ['bp_stairs', 1], ['stew', 1], ['honeycake', 1], ['chili', 2], ['frostbomb', 2], ['firebomb', 2], ['boingbomb', 2], ['stormbottle', 1], ['potion_haste', 1], ['potion_ore', 1], ['potion_feather', 1], ['potion_stone', 1]], BEST = [['diamond', 4], ['crystal', 5], ['goldapple', 2], ['potion_power', 1], ['emerald', 3], ['bp_fort', 1], ['bp_house', 1], ['tnt', 4], ['ruby', 3], ['sapphire', 3], ['mythril', 3], ['bone', 2], ['bp_bunker', 1], ['bp_pyramid', 1], ['voidbomb', 1], ['stormbottle', 3], ['megaapple', 1], ['glowpie', 2], ['potion_ghost', 1]];
 /** What a crate of rarity r (0-5) holds. The first item always matches the crate or beats it by one. */
 export function crateLoot(r, rnd = Math.random) {
-  const pick = (a) => a[(rnd() * a.length) | 0], out = [], tools = TOOLS.filter((t) => r > 1 || !t.endsWith('diamond')), armour = LOOTA.filter((t) => r > 1 || !t.endsWith('diamond'));
+  const pick = (a) => a[(rnd() * a.length) | 0], out = [], top = (t) => r > 1 || /iron|gold/.test(t), tools = TOOLS.filter(top), armour = LOOTA.filter(top);
   for (let k = 0; k < [1, 1, 2, 2, 3, 4][r]; k++) { const q = rnd(), g = Math.min(5, Math.max(0, k ? r - (q < 0.45 ? 1 : 0) : r + (q < 0.08 ? 1 : 0))); out.push(roll(pick(k % 2 ? armour : rnd() < 0.55 ? LOOTW : tools), 0, g, rnd)); }
   for (let k = 0; k < [2, 2, 3, 3, 4, 5][r]; k++) { const [id, n] = pick(rnd() < 0.5 - r * 0.1 ? BASIC : rnd() < r * 0.2 ? BEST : r || rnd() < 0.3 ? GOOD : BASIC); out.push(mk(id, 1 + ((rnd() * n) | 0))); }
-  return out;
+  out.push(mk('coin', Math.round([8, 18, 40, 90, 200, 480][r] * (0.6 + rnd() * 0.8)))); return out;
 }
 export const starterKit = () => [mk('sword_stone'), mk('pick_stone'), mk('axe_wood'), mk('bow'), mk('oak_planks', 48), mk('torch', 12), mk('apple', 4), mk('grenade', 2)];
 /** Validate an item received from the network. */
 export function cleanItem(i) {
   if (!i || typeof i !== 'object' || !Object.hasOwn(ITEMS, i.id)) return null; const d = ITEMS[i.id], o = mk(i.id, clamp(i.n | 0, 1, d.max), d.max === 1 ? clamp(i.r | 0, 0, 5) : 0);
-  if (i.e && typeof i.e === 'object') { for (const k of Object.keys(ENCH)) if (i.e[k] > 0) (o.e ??= {})[k] = clamp(i.e[k] | 0, 1, ENCH[k].max); } return o;
+  if (d.max === 1) { if (hasMat(d.id) && typeof i.m === 'string' && Object.hasOwn(MATP, i.m)) o.m = i.m; if (typeof i.a === 'string' && abilityPool(d.id).includes(i.a)) o.a = i.a; }
+  if (i.e && typeof i.e === 'object') { for (const k in OLD) if (i.e[k] > 0 && ENCH[OLD[k]] && !(i.e[OLD[k]] > 0)) i.e[OLD[k]] = i.e[k]; for (const k of Object.keys(ENCH)) if (i.e[k] > 0) (o.e ??= {})[k] = clamp(i.e[k] | 0, 1, ENCH[k].max); } return o;
 }
 
 // ---- pixel art (32x32) ----
@@ -151,6 +249,7 @@ class Pix {
 const WD = ['#7a5430', '#a87a48'];
 function draw(id, r) {
   const d = ITEMS[id], P = new Pix(), A = RAR[r].c, [c, hi, lo] = d.mat && MATS[d.mat] ? MATS[d.mat].c : ['#cfd6e0', '#ffffff', '#8b95a5'], stick = (x0, y0, x1, y1, w = 2) => P.ln(x0, y0, x1, y1, w, WD[0], WD[1]);
+  if (sprite(P, id, A)) return P.d;
   switch (d.kit ?? id.replace(/_.*/, '')) {
     case 'sword': stick(4, 27, 9, 22, 2.5); P.ln(11, 20, 27, 4, 3.5, c, hi).p(28, 3, hi); P.ln(6, 17, 14, 25, 2, lo, c).ci(10, 21, 1, A).ci(4, 27, 1.5, A); break;
     case 'pick': stick(4, 28, 22, 10); P.ln(10, 5, 18, 5, 3, c, hi).ln(18, 5, 26, 13, 4, c, hi).ln(27, 13, 27, 21, 3, lo, c).ci(22, 9, 1.4, A); break;
@@ -192,19 +291,24 @@ function draw(id, r) {
   return P.d;
 }
 const grid = new Map();
-function pixels(id, r) {
-  const k = id + r; if (grid.has(k)) return grid.get(k); const src = draw(id, r), out = new Array(SZ * SZ).fill(null);
+/** Repaint the metal (or the wood, if there is hardly any metal) in the colours of a material. */
+function repaint(src, m) {
+  if (!m || m === 'iron') return src; const [c, hi, lo] = matCol(m).map(rgb), q = src.map((p) => p && rgb(p)), A = (t) => q.map((p) => p && t(p)), metal = A((p) => Math.max(...p) - Math.min(...p) < 0.17 && Math.max(...p) > 0.28), wood = A((p) => p[0] > p[1] && p[1] > p[2] && p[0] - p[2] > 0.18 && p[0] < 0.8), n = q.filter(Boolean).length, use = metal.filter(Boolean).length > n * 0.14 ? metal : wood, hex = (p) => '#' + p.map((v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
+  return src.map((p, i) => { if (!use[i]) return p; const L = (q[i][0] + q[i][1] + q[i][2]) / 3, t = use === metal ? L : L * 1.5, a = t < 0.65 ? lo : c, b = t < 0.65 ? c : hi, f = t < 0.65 ? clamp((t - 0.3) / 0.35, 0, 1) : clamp((t - 0.65) / 0.35, 0, 1); return hex(a.map((v, j) => v + (b[j] - v) * f)); });
+}
+function pixels(id, r, m = '') {
+  const k = id + r + m; if (grid.has(k)) return grid.get(k); const src = repaint(draw(id, r), m), out = new Array(SZ * SZ).fill(null);
   for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) { const c = src[y * SZ + x]; if (!c) continue; const e = (a, b) => a < 0 || b < 0 || a >= SZ || b >= SZ || !src[b * SZ + a]; let q = rgb(c); const dk = e(x + 1, y) || e(x, y + 1) ? 0.62 : e(x - 1, y) || e(x, y - 1) ? 1.12 : 0.96 + ((x * 7 + y * 13) % 5) * 0.02; out[y * SZ + x] = q.map((v) => clamp(v * dk, 0, 1)); }
   grid.set(k, out); return out;
 }
 const urls = new Map(); let texRef = null; export const setItemTex = (t) => { texRef = t; };
 export function icon(i) {
-  const d = ITEMS[i.id]; if (d.k === 'block') return blockIcon(d.block, texRef); const k = i.id + i.r; if (urls.has(k)) return urls.get(k);
-  const c = document.createElement('canvas'); c.width = c.height = SZ; const g = c.getContext('2d'), im = g.createImageData(SZ, SZ); pixels(i.id, i.r).forEach((q, j) => { if (q) im.data.set([q[0] * 255, q[1] * 255, q[2] * 255, 255], j * 4); }); g.putImageData(im, 0, 0); const u = c.toDataURL(); urls.set(k, u); return u;
+  const d = ITEMS[i.id]; if (d.k === 'block') return blockIcon(d.block, texRef); const k = i.id + i.r + (i.m ?? ''); if (urls.has(k)) return urls.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = SZ; const g = c.getContext('2d'), im = g.createImageData(SZ, SZ); pixels(i.id, i.r, i.m).forEach((q, j) => { if (q) im.data.set([q[0] * 255, q[1] * 255, q[2] * 255, 255], j * 4); }); g.putImageData(im, 0, 0); const u = c.toDataURL(); urls.set(k, u); return u;
 }
 const geos = new Map();
-function spriteGeo(id, r) { // extrude the sprite, one box face per exposed pixel side
-  const key = id + r; if (geos.has(key)) return geos.get(key); const px = pixels(id, r), pos = [], nor = [], col = [], gl = [], ix = [], u = 1 / SZ, t = 1.15 * u, acc = rgb(RAR[r].c);
+function spriteGeo(id, r, mt = '') { // extrude the sprite, one box face per exposed pixel side
+  const key = id + r + mt; if (geos.has(key)) return geos.get(key); const px = pixels(id, r, mt), pos = [], nor = [], col = [], gl = [], ix = [], u = 1 / SZ, t = 1.15 * u, acc = rgb(RAR[r].c);
   const q = (a, b, c, d, n, cl, g) => { const k = pos.length / 3; pos.push(...a, ...b, ...c, ...d); for (let i = 0; i < 4; i++) { nor.push(...n); col.push(cl[0] ** 2.2, cl[1] ** 2.2, cl[2] ** 2.2); gl.push(g); } ix.push(k, k + 1, k + 2, k, k + 2, k + 3); };
   for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) {
     const c = px[y * SZ + x]; if (!c) continue; const x0 = x * u, x1 = x0 + u, y1 = 1 - y * u, y0 = y1 - u, E = (a, b) => a < 0 || b < 0 || a >= SZ || b >= SZ || !px[b * SZ + a], g = r >= 2 && Math.abs(c[0] - acc[0]) + Math.abs(c[1] - acc[1]) + Math.abs(c[2] - acc[2]) < 0.5 ? 0.35 + r * 0.14 : 0;
@@ -228,19 +332,20 @@ function grip(d) {
   let size = 0.85, gx = 0.15, gy = 0.13, rot = [0, 0, 0], off = [0, -0.3, -0.02];
   if (d.k === 'block') { m.compose(new V(0, -0.38, -0.12), q.setFromEuler(E.set(0, 0.78, 0)), new V(0.26, 0.26, 0.26)); gripM.set(k, m); return m; }
   // sprite diagonal (45deg) becomes the item's forward axis (-Z of the hand)
-  rot = [-0.15, Math.PI / 2, 0]; if (['hammer', 'scythe', 'spear'].includes(k)) { size = 1.25; gx = gy = 0.28; } if (k === 'spear') size = 1.6; if (k === 'katana') size = 1.05; if (k === 'daggers') size = 0.62; if (/staff$/.test(k)) { size = 1.15; gx = gy = 0.3; }
-  if (k === 'bow') { size = 0.95; gx = 0.36; gy = 0.64; rot = [0, Math.PI / 2, 0]; }
-  const gun = ['blunderbuss', 'launcher', 'ragcannon', 'grapple'].includes(k); if (gun) { size = k === 'grapple' ? 0.6 : 0.95; gx = 0.38; gy = 0.22; }
+  rot = [-0.15, Math.PI / 2, 0]; if (d.big || ['hammer', 'scythe', 'spear'].includes(k)) { size = 1.25; gx = gy = 0.28; } if (k === 'spear') size = 1.6; if (k === 'katana') size = 1.05; if (k === 'daggers') size = 0.62; if (/staff$/.test(k)) { size = 1.15; gx = gy = 0.3; }
+  if (k === 'shield') { size = 1.1; gx = gy = 0.5; rot = [0, 0, 0]; off = [0, -0.3, -0.2]; } if (k === 'boomerang') size = 0.6; if (k === 'glider') { size = 1.9; gx = 0.5; gy = 0.15; rot = [0.35, 0, 0]; }
+  if (d.draw) { size = 0.95; gx = 0.36; gy = 0.64; rot = [0, Math.PI / 2, 0]; }
+  const gun = d.gun || ['blunderbuss', 'launcher', 'ragcannon', 'grapple'].includes(k); if (gun) { size = k === 'grapple' ? 0.6 : 0.95; gx = 0.38; gy = 0.22; }
   if (!['melee', 'ranged', 'tool', 'gear'].includes(d.k)) { size = 0.42; gx = gy = 0.5; off = [0, -0.36, -0.1]; }
-  const aim = gun || k === 'bow' ? -Math.PI / 2 : 0; // guns point along the forearm
-  m.multiply(T(...off)).multiply(new THREE.Matrix4().makeRotationX(aim + rot[0])).multiply(new THREE.Matrix4().makeRotationY(rot[1])).multiply(new THREE.Matrix4().makeRotationZ(k === 'bow' ? -Math.PI * 0.75 : -Math.PI / 4)).multiply(new THREE.Matrix4().makeScale(size, size, size)).multiply(T(-gx, -gy, 0));
+  const aim = gun || d.draw ? -Math.PI / 2 : 0; // guns point along the forearm
+  m.multiply(T(...off)).multiply(new THREE.Matrix4().makeRotationX(aim + rot[0])).multiply(new THREE.Matrix4().makeRotationY(rot[1])).multiply(new THREE.Matrix4().makeRotationZ(d.draw ? -Math.PI * 0.75 : k === 'glider' || k === 'shield' ? 0 : -Math.PI / 4)).multiply(new THREE.Matrix4().makeScale(size, size, size)).multiply(T(-gx, -gy, 0));
   gripM.set(k, m); return m;
 }
 /** A 3D mesh of an item. Every mesh has its own light uniforms in userData.u */
 export function itemMesh(i) {
   const d = ITEMS[i.id], u = entUniforms(); let m;
   if (d.k === 'block') { const b = BLOCKS[d.block]; if (b.shape === SHAPE.CROSS || b.shape === SHAPE.TORCH) { const t = new THREE.TextureLoader().load(icon(i)); t.colorSpace = THREE.SRGBColorSpace; m = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), patch(new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }), 'entity', u)); } else m = new THREE.Mesh(blockGeo(d.block), patch(new THREE.MeshStandardMaterial({ map: blockTex(d.block), roughness: 0.8, alphaTest: b.pass === 'cut' ? 0.5 : 0, emissive: b.light > 8 ? 0xffffff : 0, emissiveMap: b.light > 8 ? blockTex(d.block) : null, emissiveIntensity: 0.9 }), 'entity', u)); m.userData.size = 0.34; }
-  else { m = new THREE.Mesh(spriteGeo(i.id, i.r), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.3 }), 'entity', u)); if (i.e && Object.keys(i.e).length) { const c = rgb(RAR[Math.max(1, i.r)].c); u.uGlowC.value.set(c[0], c[1], c[2]).multiplyScalar(0.55); } m.userData.size = 0.6; m.userData.sprite = true; }
-  m.userData.u = u; m.userData.grip = grip(d); return m;
+  else { m = new THREE.Mesh(spriteGeo(i.id, i.r, i.m), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.3 }), 'entity', u)); if (i.e && Object.keys(i.e).length) { const c = rgb(RAR[Math.max(1, i.r)].c); u.uGlowC.value.set(c[0], c[1], c[2]).multiplyScalar(0.55); } m.userData.size = 0.6; m.userData.sprite = true; }
+  m.userData.u = u; m.userData.grip = grip(d); const big = ench(i, 'titan'); if (big) m.userData.grip = m.userData.grip.clone().multiply(new THREE.Matrix4().makeScale(1 + big * 0.28, 1 + big * 0.28, 1 + big * 0.28)); return m;
 }
-export const holdPose = (i) => { const d = ITEMS[i?.id]; return !d ? 'none' : ['blunderbuss', 'launcher', 'ragcannon'].includes(d.id) ? 'gun' : 'item'; };
+export const holdPose = (i) => { const d = ITEMS[i?.id]; return !d ? 'none' : d.gun || ['blunderbuss', 'launcher', 'ragcannon'].includes(d.id) ? 'gun' : 'item'; };

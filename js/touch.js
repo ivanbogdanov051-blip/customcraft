@@ -33,9 +33,9 @@ export const touch = {
       el('div', { id: 'tmore', hidden: true }, B('', 'Emotes', more(() => this.open(() => this.ui.wheel(true)))), B('', 'Camera', more(tap('KeyV'))), B('', 'Flop', more(tap('KeyR'))), B('', 'Scores', more(() => { const b = $('board'); this.ui.board(b.hidden); setTimeout(() => this.ui.board(false), 4000); }))),
       el('div', { id: 'tbuild' }, B('', 'Shape', tap('KeyB')), B('', 'Smaller', tap('KeyZ')), B('', 'Bigger', tap('KeyX')), B('', 'Undo', tap('KeyU'))));
     $('hud').prepend(t); t.addEventListener('contextmenu', (e) => e.preventDefault()); t.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-    [...$('hotbar').children].forEach((s, k) => s.addEventListener('pointerdown', (e) => { if (this.on && this.game) { e.preventDefault(); this.game.select(k); } })); $('chatin').addEventListener('blur', () => { if (this.on) setTimeout(() => ($('chatin').hidden = true), 120); });
+    [...$('hotbar').children].forEach((s, k) => s.addEventListener('pointerdown', (e) => { if (this.on && this.game) { e.preventDefault(); if (k === this.game.sel) this.ui.readHeld(); else { this.ui.read(null); this.game.select(k); } } })); $('held').addEventListener('pointerdown', () => { if (this.on && this.game) this.ui.readHeld(); }); $('chatin').addEventListener('blur', () => { if (this.on) setTimeout(() => ($('chatin').hidden = true), 120); });
     const pad = $('tpad'); pad.addEventListener('pointerdown', (e) => {
-      if (!this.game) return; if (!$('wheel').hidden) { this.ui.wheel(false); return; } pad.setPointerCapture?.(e.pointerId); $('tmore').hidden = true; const o = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), far: 0 };
+      if (!this.game) return; this.ui.read(null); if (!$('wheel').hidden) { this.ui.wheel(false); return; } pad.setPointerCapture?.(e.pointerId); $('tmore').hidden = true; const o = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), far: 0 };
       if (!this.move && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.3) { this.move = o; const s = $('stick'); s.style.left = o.x0 + 'px'; s.style.top = o.y0 + 'px'; s.classList.add('on'); } else if (!this.look) this.look = o;
     });
     pad.addEventListener('pointermove', (e) => {

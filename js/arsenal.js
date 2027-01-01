@@ -1,0 +1,65 @@
+// Second weapon batch: new abilities, bombs, and fire or poison fields. Mixed into Game.
+import * as THREE from '../lib/three.module.min.js';
+import { B, SOLID } from './blocks.js';
+import { ITEMS, RAR, mk, stat } from './items.js';
+import { clamp } from './noise.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 1) => (Math.random() - 0.5) * 2 * a, UP = V(0, 1, 0);
+const ZONE = { fire: [1, 0.42, 0.08], venom: [0.35, 1, 0.12] };
+
+export const arsenal = {
+  // ---- fields that stay on the ground ----
+  zone(k, p, r, dur, by, it) { this.addZone(k, p, r, dur, by, it); this.tell({ t: 'fx', k: 'zone', z: k, p: p.toArray().map((v) => +v.toFixed(2)), s: r, d: dur }); },
+  addZone(k, p, r, dur, by = null, it = null) { if (!Object.hasOwn(ZONE, k)) return; this.zones ??= []; if (this.zones.length > 24) this.zones.shift(); this.zones.push({ k, p: p.clone(), r, dur, by, it, t: 0, n: 0 }); this.audio.play(k === 'fire' ? 'fire' : 'splash', p); },
+  updateZones(dt) {
+    if (!this.zones?.length) return; for (const z of this.zones) {
+      z.t += dt; const { p, r } = z, c = ZONE[z.k], n = dt * 26 * r * 0.5 * this.fx.scale; for (let i = 0; i < n || (i < n + 1 && Math.random() < n % 1); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r; this.fx.glow(p.x + Math.cos(a) * d, p.y + 0.1 + Math.random() * 0.3, p.z + Math.sin(a) * d, rnd(0.4), z.k === 'fire' ? 1.5 + Math.random() * 2 : 0.3 + Math.random() * 0.6, rnd(0.4), c, z.k === 'fire' ? 0.4 : 0.55, z.k === 'fire' ? 0.5 : 1); } this.fx.extra?.push({ x: p.x, y: p.y + 0.8, z: p.z, c: c.map((v) => v * 3), r: r * 2.2 });
+      if (z.by && (z.n -= dt) <= 0) { z.n = 0.5; for (const [b] of this.actorsNear(V(p.x, p.y + 0.9, p.z), r + 0.6, z.by)) this.hit(z.by, b, z.k === 'fire' ? 3 : 2, V(), { w: z.it?.id ?? '', proj: 1, ...(z.k === 'fire' ? { fire: 1.6 } : { venom: 2.5, frost: 0.6 }) }); }
+    } this.zones = this.zones.filter((z) => z.t < z.dur);
+  },
+  /** Ground height under a point, for effects that hug the floor. */
+  floor(p) { let y = Math.floor(p.y + 1.5); for (let i = 0; i < 7; i++, y--) if (SOLID[this.world.get(Math.floor(p.x), y, Math.floor(p.z))]) return y + 1; return null; },
+
+  // ---- throwables that go off on impact ----
+  bomb(k, p, a) {
+    const it = mk(k), d = ITEMS[k], ring = (s, c, snd) => this.fxAll({ k: 'ring', p: p.toArray(), s, c, a: snd }); switch (k) {
+      case 'snowball': this.fxAll({ k: 'ring', p: p.toArray(), s: 0.9, c: [0.8, 0.9, 1], a: 'stick' }); break;
+      case 'frostbomb': ring(d.aoe, [0.3, 0.75, 1], 'ice'); for (const [b] of this.actorsNear(p, d.aoe, a)) this.hit(a, b, d.dmg, V(0, 2, 0), { frost: 5, stun: 1.3, w: k, proj: 1 }); break;
+      case 'firebomb': this.explode(p, 2.4, d.dmg, a, { w: k, soft: 1 }); this.zone('fire', p, 3.2, 5.5, a, it); break;
+      case 'voidbomb': this.addVortex(p.clone().add(V(0, 1, 0)), a, it); this.tell({ t: 'fx', k: 'vortex', p: [p.x, p.y + 1, p.z] }); break;
+      case 'stormbottle': for (let i = 0; i < 5; i++) this.after(0.1 + i * 0.2, () => { const n = this.actorsNear(p, 6, a)[i]; this.skyStrike(a, it, n ? n[0].center : p.clone().add(V(rnd(3.5), 0, rnd(3.5))), 2.8); }); ring(4, [1, 0.9, 0.3], 'zap'); break;
+      case 'boingbomb': for (const [b, q] of this.actorsNear(p, d.aoe, null)) { const f = 1 - (q / d.aoe) * 0.45, o = b.center.sub(p).setY(0).normalize().multiplyScalar(5 * f); o.y = 20 * f; if (b === a) { this.impulse(a, o); a.noFall = 5; } else this.hit(a, b, d.dmg, o, { rag: 1.5, w: k, proj: 1 }); } ring(d.aoe, [1, 0.35, 0.7], 'flop'); this.fxAll({ k: 'ring', p: [p.x, p.y + 0.6, p.z], s: d.aoe * 0.6, c: [1, 0.9, 0.4], a: 'pad' }); break;
+    }
+  },
+
+  // ---- abilities ----
+  /** Called by ability() for the ids it does not know. */
+  ability2(a, it, aim, id, s, pw, R, ring) {
+    const W = this.world, from = (d, k = 0.7) => a.eye.addScaledVector(d, k), flat = V(aim.x, 0, aim.z).normalize(), at = (far) => { const t = this.cone(a, far, 0.1)[0]; if (t) return t[0].center; const h = W.raycast(a.eye, aim, far); return h ? V(h.px + h.nx * 0.2, h.py + h.ny * 0.1, h.pz + h.nz * 0.2) : a.eye.addScaledVector(aim, far); }, fan = (i, n, w) => aim.clone().applyAxisAngle(UP, (i / (n - 1) - 0.5) * w), c = RAR[R].c;
+    switch (id) {
+      case 'flurry': for (let i = 0; i < 8; i++) this.after(i * 0.085, () => { if (a.dead || a.ch.rag) return; this.swing(a, i % 2 ? 'stab' : 'thrust', 0.16); if (a === this.me) this.vmGo('thrust'); for (const [b] of this.cone(a, s.reach + 0.7, 0.35).slice(0, 2)) this.strike(a, b, it, s.dmg * 0.55 * pw, i === 7 ? 13 : 1.5, i === 7 ? { rag: 1 } : {}); }); break;
+      case 'fissure': { this.swing(a, 'smash', 0.4, false); const o = a.pos.clone(), seen = new Set(); let y = o.y; for (let i = 1; i < 11 + R; i++) this.after(0.12 + i * 0.045, () => { const p = V(o.x + flat.x * i * 1.25, y, o.z + flat.z * i * 1.25), f = this.floor(p); if (f === null) return; p.y = y = f; this.fxAll({ k: 'ring', p: [p.x, p.y + 0.1, p.z], s: 1.7, c: [1, 0.55, 0.2], a: i % 2 ? 'thud' : '' }); const g = W.get(Math.floor(p.x), Math.floor(p.y - 0.5), Math.floor(p.z)); if (g) for (let k = 0; k < 4; k++) this.fx.cube(p.x + rnd(0.7), p.y + 0.2, p.z + rnd(0.7), rnd(2), 5 + Math.random() * 4, rnd(2), this.fx.color(g), 0.22, 1.2); for (const [b] of this.actorsNear(V(p.x, p.y + 0.9, p.z), 2, a)) if (!seen.has(b)) { seen.add(b); this.strike(a, b, it, s.dmg * 1.2 * pw, 5, { up: 11, rag: 1.3, proj: 1 }); } }); if (a === this.me) this.fx.shake = 0.7; break; }
+      case 'breath': this.swing(a, 'sweep', 0.45); for (const [b] of this.cone(a, 8 + R * 0.4, 0.5)) this.strike(a, b, it, s.dmg * 1.1 * pw, 9, { fire: 4, proj: 1 }); this.fxAll({ k: 'breath', p: from(aim).toArray(), v: aim.toArray() }); for (const k of [3, 6]) { const p = a.pos.clone().addScaledVector(flat, k), f = this.floor(p); if (f !== null) { p.y = f; this.zone('fire', p, 1.9, 3.5, a, it); } } break;
+      case 'yank': { const t = this.cone(a, 14 + R, 0.3)[0]; this.swing(a, 'slash', 0.3); if (!t) return false; const b = t[0], v = a.center.sub(b.center), l = v.length(); v.normalize().multiplyScalar(Math.min(25, 7 + l * 1.4)); v.y = 5; this.fxAll({ k: 'bolt', p: from(aim, 0.3).toArray(), q: b.center.toArray(), l: 0.25 }); this.strike(a, b, it, s.dmg * pw, 0, { proj: 1 }); this.hit(a, b, 1, v, { rag: 0.8, w: it.id, proj: 1 }); this.audio.play('hook'); break; }
+      case 'bonk': { const t = this.cone(a, s.reach + 1.2, 0.4)[0]; this.swing(a, 'smash', 0.35); if (!t) { this.audio.play('heavy', a.center); break; } this.strike(a, t[0], it, s.dmg * 2.2 * pw, 20, { stun: 2.2, rag: 1.8, crit: true, at: 1 }); const q = t[0].center; this.fxAll({ k: 'ring', p: [q.x, q.y + 0.9, q.z], s: 2.4, c: [1, 0.85, 0.3], a: 'forge' }); break; }
+      case 'fishstorm': { const n = 7 + R; for (let i = 0; i < n; i++) this.after(i * 0.05, () => { const d = fan(i, n, 0.8).add(V(0, 0.12 + Math.random() * 0.12, 0)).normalize(); this.fire(a, 'fish', from(d), d.multiplyScalar(25), { it, dmg: s.dmg * 1.4 * pw, kb: 15, c, rag: 0.8, quiet: i % 3 }); }); this.swing(a, 'slash', 0.35); break; }
+      case 'bash': { const seen = new Set(); a.vel.x = flat.x * (17 + R); a.vel.z = flat.z * (17 + R); a.kbT = 0.3; this.swing(a, 'thrust', 0.4); for (let i = 0; i < 7; i++) this.after(i * 0.045, () => { if (a.dead) return; for (const [b] of this.actorsNear(a.center, 2.4, a)) if (!seen.has(b)) { seen.add(b); this.strike(a, b, it, s.dmg * 1.8 * pw, 17, { rag: 1.5 }); this.audio.play('forge', b.center); } }); break; }
+      case 'snipe': this.fire(a, 'quarrel', from(aim), aim.clone().multiplyScalar(115), { it, dmg: s.dmg * 2.1 * pw, kb: 16, c, pierce: 9 }); a.vel.addScaledVector(aim, -5); this.swing(a, 'recoil', 0.35, false); if (a === this.me) { this.kick = 0.08; this.fx.shake = 0.45; } break;
+      case 'overdrive': for (let i = 0; i < 26 + R * 3; i++) this.after(i * 0.042, () => { if (a.dead || a.ch.rag || a.held?.id !== it.id) return; const d = a.dir.add(V(rnd(0.06), rnd(0.06), rnd(0.06))).normalize(); this.fire(a, 'pellet', from(d, 0.6), d.multiplyScalar(78), { it, dmg: s.dmg * 1.15 * pw, kb: 1.2, c, quiet: i % 2 }); if (i % 3 === 0) this.swing(a, 'recoil', 0.12, false); if (a === this.me) this.vmKick = 0.7; }); break;
+      case 'trirang': for (let i = 0; i < 3; i++) { const d = fan(i, 3, 0.55); this.fire(a, 'rang', from(d), d.multiplyScalar(29), { it, dmg: s.dmg * pw, kb: s.kb, c, quiet: i }); } this.swing(a, 'slash', 0.3, false); break;
+      case 'firebird': { const n = 3 + Math.ceil(R / 2); for (let i = 0; i < n; i++) this.after(i * 0.09, () => { const d = fan(i, n, 0.9).add(V(0, 0.15, 0)).normalize(); this.fire(a, 'fire', from(d), d.multiplyScalar(26), { it, dmg: s.dmg * 0.7 * pw, kb: 5, aoe: 2, home: 1.6, c }); }); this.swing(a, 'recoil', 0.3, false); break; }
+      case 'cloud': { const p = at(26), f = this.floor(p); if (f !== null) p.y = f; this.zone('venom', p, 4 + R * 0.25, 5.5, a, it); this.swing(a, 'cast', 0.4, false); break; }
+      case 'bloom': this.heal(a, 30 + R * 8); a.buffs.regen = Math.max(a.buffs.regen ?? 0, 5); a.burn = a.venom = a.slow = 0; for (const [b] of this.actorsNear(a.center, 5.5, a)) this.strike(a, b, it, s.dmg * 0.8 * pw, 13, { proj: 1 }); ring(5.5, [1, 0.45, 0.75], 'ench'); this.fxAll({ k: 'petals', p: a.pos.toArray() }); this.swing(a, 'cast', 0.4, false); break;
+      case 'meteor': { const p = at(50); ring(4.5, [1, 0.5, 0.15], 'horn', p); for (let i = 0; i < 4 + R; i++) this.after(0.35 + i * 0.22, () => { const t = this.actorsNear(p, 7, a)[0], q = i % 2 && t ? t[0].center : p.clone().add(V(rnd(4), 0, rnd(4))), s0 = V(q.x + 7, q.y + 30, q.z + rnd(5)); this.fire(a, 'comet', s0, q.sub(s0).normalize().multiplyScalar(44), { it, dmg: s.dmg * 1.5 * pw, kb: 14, aoe: 3.4, c, quiet: i % 2 }); }); this.swing(a, 'cast', 0.45, false); break; }
+      default: return false;
+    } return true;
+  },
+
+  /** Does a raised shield face the attacker? */
+  guarded(a, by) { const g = ITEMS[a.held?.id]?.guard; if (!g || !by || a.ch.rag || a.stun > 0) return 0; const d = by.center.sub(a.center).setY(0).normalize(), f = a.dir.setY(0).normalize(); return f.dot(d) > 0.25 ? Math.min(0.85, g + a.held.r * 0.05) : 0; },
+  /** Gliders turn a fall into forward flight. */
+  glide(a, i, dt) {
+    const d = ITEMS[a.held?.id]; if (!d?.glide || a.ground || a.fly || a.climb || a.swim || a.slamming || i.sneak || a.vel.y > -1) return a.gliding = false; const r = a.held.r, f = a.dir.setY(0).normalize(), sp = 9 + r * 1.3, k = 1 - Math.exp(-dt * 2.2); a.vel.y = Math.max(a.vel.y, -2.6 + r * 0.25); a.vel.x += (f.x * sp - a.vel.x) * k; a.vel.z += (f.z * sp - a.vel.z) * k; a.kbT = Math.max(a.kbT ?? 0, 0.05); if (Math.random() < dt * 14) this.fx.glow(a.pos.x + rnd(1.2), a.pos.y + 1.9, a.pos.z + rnd(1.2), -f.x * 2, 0, -f.z * 2, [0.7, 0.85, 1], 0.1, 0.5); return a.gliding = true;
+  },
+};
+export const radarRange = (i) => 24 + i.r * 7;

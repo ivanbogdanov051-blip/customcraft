@@ -9,6 +9,7 @@ import { mulberry, clamp, hash3, lerp } from './noise.js';
 import { combat } from './combat.js';
 import { bots } from './bots.js';
 import { player } from './player.js';
+import { arsenal } from './arsenal.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const num = (v, a, b, d = 0) => (Number.isFinite(v) ? clamp(v, a, b) : d);
@@ -16,7 +17,7 @@ const vec = (a, m = 1e5) => V(num(a?.[0], -m, m), num(a?.[1], -m, m), num(a?.[2]
 const r2 = (v) => Math.round(v * 100) / 100;
 export const WIN = 25, MAXHP = 100;
 const BOT_NAMES = ['Pixel', 'Grumble', 'Nova', 'Biscuit', 'Vex', 'Turnip', 'Echo', 'Maple', 'Rusty', 'Zigzag', 'Cobalt', 'Waffles', 'Sable', 'Pogo', 'Juno', 'Brick', 'Mango', 'Static'];
-const F = { G: 1, SN: 2, SW: 4, CL: 8, RAG: 16, DEAD: 32, FLY: 128, PROT: 256, STUN: 512 };
+const F = { G: 1, SN: 2, SW: 4, CL: 8, RAG: 16, DEAD: 32, GHOST: 64, VENOM: 1024, FLY: 128, PROT: 256, STUN: 512 };
 
 /** Radius around the arena where players appear. Bots cannot hurt anyone in here. */
 export const SPAWN_R = 42;
@@ -24,7 +25,7 @@ const SLOTS = [[7, 9], [-7, 9], [7, -9], [-7, -9], [0, 0]]; // arena crates that
 
 export class Actor {
   constructor(g, id, name, skin, o = {}) {
-    Object.assign(this, { g, id, name, skin, owner: o.owner ?? id, bot: !!o.bot, mine: !!o.mine, pos: V(), vel: V(), yaw: 0, pitch: 0, r: 0.3, h: 1.8, ground: false, hp: MAXHP, maxHp: MAXHP, armour: [null, null, null, null], held: null, buffs: {}, burn: 0, slow: 0, stun: 0, ragT: 0, dead: false, protect: 2.5, kills: 0, deaths: 0, draw: 0, tgt: null, lastHit: null, lastHitT: 0, jumps: 0, stepD: 0, cds: {}, air: 0 });
+    Object.assign(this, { g, id, name, skin, owner: o.owner ?? id, bot: !!o.bot, mine: !!o.mine, pos: V(), vel: V(), yaw: 0, pitch: 0, r: 0.3, h: 1.8, ground: false, hp: MAXHP, maxHp: MAXHP, armour: [null, null, null, null], held: null, buffs: {}, burn: 0, venom: 0, slow: 0, stun: 0, ragT: 0, dead: false, protect: 2.5, kills: 0, deaths: 0, draw: 0, tgt: null, lastHit: null, lastHitT: 0, jumps: 0, stepD: 0, cds: {}, air: 0 });
     this.ch = this.makeChar(); this.hold = 'none';
   }
   makeChar() { const c = new Character(this.g.scene, this.skin, this.name, { noTag: this === this.g.me || this.local }); return c; }
@@ -143,10 +144,10 @@ export class Game {
       case 'mine': { const a = own(m.id); if (a) { a.ch.doSwing('mine', 0.3); relay(); } return; }
     }
   }
-  state(a) { const f = (a.ground ? F.G : 0) | (a.sneak ? F.SN : 0) | (a.swim ? F.SW : 0) | (a.climb ? F.CL : 0) | (a.ch.rag ? F.RAG : 0) | (a.dead ? F.DEAD : 0) | (a.fly ? F.FLY : 0) | (a.protect > 0 ? F.PROT : 0) | (a.stun > 0 ? F.STUN : 0); return [a.id, r2(a.pos.x), r2(a.pos.y), r2(a.pos.z), r2(a.vel.x), r2(a.vel.y), r2(a.vel.z), r2(a.yaw), r2(a.pitch), f, Math.round(a.hp), a.maxHp, r2(a.draw)]; }
+  state(a) { const f = (a.ground ? F.G : 0) | (a.sneak ? F.SN : 0) | (a.swim ? F.SW : 0) | (a.climb ? F.CL : 0) | (a.ch.rag ? F.RAG : 0) | (a.dead ? F.DEAD : 0) | (a.fly ? F.FLY : 0) | (a.protect > 0 ? F.PROT : 0) | (a.stun > 0 ? F.STUN : 0) | (a.inv ? F.GHOST : 0) | (a.venom > 0 ? F.VENOM : 0); return [a.id, r2(a.pos.x), r2(a.pos.y), r2(a.pos.z), r2(a.vel.x), r2(a.vel.y), r2(a.vel.z), r2(a.yaw), r2(a.pitch), f, Math.round(a.hp), a.maxHp, r2(a.draw)]; }
   readState(s) {
     const a = this.actors.get(s[0]); if (!a) return; for (let i = 0; i < 13; i++) if (!Number.isFinite(s[i])) return; const f = s[9]; a.raw = s;
-    a.tgt = { p: V(s[1], s[2], s[3]), v: V(s[4], s[5], s[6]), yaw: s[7], pitch: s[8] }; a.ground = !!(f & F.G); a.sneak = !!(f & F.SN); a.swim = !!(f & F.SW); a.climb = !!(f & F.CL); a.fly = !!(f & F.FLY); a.protect = f & F.PROT ? 1 : 0; a.stun = f & F.STUN ? 0.3 : 0; a.hp = s[10]; a.maxHp = s[11]; a.draw = s[12];
+    a.tgt = { p: V(s[1], s[2], s[3]), v: V(s[4], s[5], s[6]), yaw: s[7], pitch: s[8] }; a.ground = !!(f & F.G); a.sneak = !!(f & F.SN); a.swim = !!(f & F.SW); a.climb = !!(f & F.CL); a.fly = !!(f & F.FLY); a.protect = f & F.PROT ? 1 : 0; a.stun = f & F.STUN ? 0.3 : 0; a.inv = !!(f & F.GHOST); a.venom = f & F.VENOM ? 0.3 : 0; a.hp = s[10]; a.maxHp = s[11]; a.draw = s[12];
     if (a.pos.distanceTo(a.tgt.p) > 9) a.pos.copy(a.tgt.p); const now = performance.now();
     if (f & F.RAG && !a.ch.rag && now - (a.ragEnd ?? 0) > 400) this.doRag(a, V(), 3, 0.7); if (!(f & F.RAG) && a.ch.rag && !a.dead && now - (a.ragStart ?? 0) > 400) { a.ch.endRagdoll(); a.ragEnd = now; a.pos.copy(a.tgt.p); }
   }
@@ -174,9 +175,10 @@ export class Game {
     if (!a || a.dead || a === by) return; k.x = num(k.x, -70, 70); if (a.mine) this.hurt(a, by, d, k, o); else this.tell({ t: 'hit', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), o });
   }
   hurt(a, by, d, k, o) {
-    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; if (by?.bot && (this.inSpawn(a) || this.inSpawn(by))) return; const raw = d; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff];
+    if (a.dead || a.protect > 0 || (a === this.me && this.creative && by)) return; if (by?.bot && (this.inSpawn(a) || this.inSpawn(by))) return; const raw = d; if (by?.buffs.power > 0) d *= 1.35; if (!o.true) d *= a.defense; if (by?.bot) d *= [0.5, 0.75, 1][this.cfg.diff]; if (a.buffs.stone > 0) d *= 0.65;
+    const ob = a.armour.reduce((n, i) => n + (ITEMS[i?.id]?.mat === 'obsidian'), 0); if (ob && (o.blast || o.w === 'boom' || o.w === 'fire' || o.w === 'lava')) d *= 1 - ob * 0.18; const gd = o.true ? 0 : this.guarded(a, by); if (gd && !o.thorn) { d *= 1 - gd; k.multiplyScalar(1 - gd * 0.7); if (o.rag) o = { ...o, rag: 0 }; this.audio.play('stick', a.center); const e = a.eye.addScaledVector(a.dir, 0.6); this.fxAll({ k: 'ring', p: [e.x, e.y - 0.4, e.z], s: 0.8, c: [0.7, 0.85, 1] }); }
     a.hp -= d; if (by && by !== a) { a.lastHit = by.id; a.lastHitT = 8; if (a.ai) { a.ai.angry = 6; a.ai.calm = 0; if (a.ai.target !== by && !this.inSpawn(a)) { a.ai.target = by; a.ai.react = 0.3 + Math.random() * 0.7; } } const th = a.sumE('thorn'); if (th && !o.thorn && !o.proj) this.hit(a, by, raw * 0.1 * th, V(), { thorn: 1 }); }
-    if (o.fire) a.burn = Math.max(a.burn, o.fire); if (o.frost) { a.slow = Math.max(a.slow, o.frost); } if (o.stun) a.stun = Math.max(a.stun, o.stun);
+    if (o.fire) a.burn = Math.max(a.burn, o.fire); if (o.frost) { a.slow = Math.max(a.slow, o.frost); } if (o.venom) a.venom = Math.max(a.venom, o.venom); if (o.stun) a.stun = Math.max(a.stun, o.stun);
     const big = k.length(); this.tell({ t: 'hurt', id: a.id, by: by?.id ?? 0, d: r2(d), k: k.toArray().map(r2), hp: r2(Math.max(0, a.hp)), c: o.crit ? 1 : 0 }); this.hurtFx(a, by, d, k, o.crit);
     if (a === this.me) { this.R.fx.hurt = Math.min(1, this.R.fx.hurt + 0.25 + d * 0.02); this.fx.shake = Math.max(this.fx.shake, Math.min(0.5, d * 0.02)); this.hurtDir = by ? Math.atan2(by.pos.x - a.pos.x, by.pos.z - a.pos.z) : null; }
     if (a.hp <= 0) return this.kill(a, by ?? (a.lastHitT > 0 ? this.actors.get(a.lastHit) : null), k, o.w ?? '');
@@ -193,8 +195,8 @@ export class Game {
   doRag(a, k, dur, at) { a.ragT = Math.max(a.ragT, dur); a.ragStart = performance.now(); if (a.ch.rag) a.ch.rag.push(k.x * 0.8, k.y * 0.8, k.z * 0.8); else a.ch.startRagdoll(a.vel, k, at); }
   kill(a, by, k, w) { if (a.dead) return; if (by === a) by = null; const s = V().copy(k).multiplyScalar(1.5); s.y = Math.max(s.y, 3.5); this.tell({ t: 'die', id: a.id, by: by?.id ?? 0, k: s.toArray().map(r2), w }); this.lootDeath(a); this.died(a, by, s, w); }
   died(a, by, k, w) {
-    a.dead = true; a.hp = 0; a.ragT = 1e9; a.respawn = a.bot ? 3.5 + Math.random() * 3 : 4; a.burn = 0; this.doRag(a, k, 1e9, 0.75); a.ch.tint[3] = 0; const c = a.center; this.audio.play('die', c); this.fx.hit(c.x, c.y, c.z, k.x, k.z, true); if (a.ch.tag) a.ch.hideTag = true;
-    const wn = ITEMS[w]?.n, rc = by?.held && by.held.id === w ? RAR[by.held.r].c : '#c9d0dc'; this.ui.feed(by ? [[by.name, by === this.me ? '#ffd257' : '#fff'], [' ✕ ', '#ff6a5a'], [a.name, a === this.me ? '#ffd257' : '#fff'], ...(wn ? [[' · ' + wn, rc]] : [])] : [[a.name, a === this.me ? '#ffd257' : '#fff'], [' ' + (w === 'fall' ? 'hit the ground too hard' : w === 'lava' ? 'tried to swim in lava' : w === 'void' ? 'fell out of the world' : w === 'boom' ? 'blew up' : 'died')]]);
+    a.dead = true; a.hp = 0; a.ragT = 1e9; a.respawn = a.bot ? 3.5 + Math.random() * 3 : 4; a.burn = a.venom = 0; a.inv = false; this.doRag(a, k, 1e9, 0.75); a.ch.tint[3] = 0; const c = a.center; this.audio.play('die', c); this.fx.hit(c.x, c.y, c.z, k.x, k.z, true); if (a.ch.tag) a.ch.hideTag = true;
+    const wn = ITEMS[w]?.n, rc = by?.held && by.held.id === w ? RAR[by.held.r].c : '#c9d0dc'; this.ui.feed(by ? [[by.name, by === this.me ? '#ffd257' : '#fff'], [' ✕ ', '#ff6a5a'], [a.name, a === this.me ? '#ffd257' : '#fff'], ...(wn ? [[' · ' + wn, rc]] : [])] : [[a.name, a === this.me ? '#ffd257' : '#fff'], [' ' + (w === 'fall' ? 'hit the ground too hard' : w === 'lava' ? 'tried to swim in lava' : w === 'void' ? 'fell out of the world' : w === 'boom' ? 'blew up' : w === 'venom' ? 'was poisoned' : 'died')]]);
     if (by === this.me && a !== this.me) { this.audio.play('kill'); this.ui.killed(a.name); this.gainXp(a.bot ? 30 : 60); this.streak = (this.streak ?? 0) + 1; if (this.streak > 1) this.ui.toast(`${this.streak} kill streak`); } if (a === this.me) { this.streak = 0; this.onDeath(by); }
     if (this.host) { a.deaths++; if (by && by !== a) by.kills++; this.tell({ t: 'sc', l: [...this.actors.values()].map((q) => [q.id, q.kills, q.deaths]) }); if (by && by.kills >= WIN && !this.over && !this.creative) { this.tell({ t: 'win', id: by.id }); this.winFx(by); } } this.ui.scores();
     if (by?.ai && Math.random() < 0.55) this.after(0.6, () => { if (!by.dead) this.emote(by, ['Dance', 'Floss', 'Dab', 'Cheer', 'Laugh', 'Wave', 'T-Pose'][(Math.random() * 7) | 0]); });
@@ -209,7 +211,7 @@ export class Game {
   winFx(a) { this.over = 10; this.ui.win(a?.name ?? 'Nobody', a === this.me); this.audio.play('level'); if (a) { for (let i = 0; i < 8; i++) this.after(i * 0.5, () => { const c = a.center, h = [[1, 0.3, 0.2], [0.3, 0.9, 1], [1, 0.85, 0.2], [0.7, 0.3, 1]][i % 4]; for (let k = 0; k < 40; k++) { const q = Math.random() * 6.28, p = Math.random() * 3.14; this.fx.glow(c.x, c.y + 7, c.z, Math.sin(p) * Math.cos(q) * 8, Math.cos(p) * 8, Math.sin(p) * Math.sin(q) * 8, h, 0.4, 1.3, -6, 0.95); } this.fx.light(c.x, c.y + 7, c.z, h.map((v) => v * 6), 20, 0.5); this.audio.play('boom', { x: c.x, y: c.y + 20, z: c.z }, 0.4); }); if (a.mine && !a.dead) this.emote(a, 'Dance'); } }
   revive(a, p) {
     this.corpses.push({ ch: a.ch, t: 9 }); while (this.corpses.length > 7) this.corpses.shift().ch.dispose(); a.ch.setItem(null); if (a.ch.tag) { this.scene.remove(a.ch.tag); a.ch.tag = null; }
-    a.ch = a.makeChar(); if (a === this.me && a.ch.tag) a.ch.hideTag = true; a.heldKey = null; a.dead = false; a.ragT = 0; a.hp = a.maxHp; a.protect = 2.5; a.burn = a.slow = a.stun = 0; a.buffs = {}; a.pos.copy(p); a.vel.set(0, 0, 0); if (a.tgt) a.tgt.p.copy(p); const h = a.held, ar = a.armour; a.held = null; a.setHeld(h); a.setArmour(ar);
+    a.ch = a.makeChar(); if (a === this.me && a.ch.tag) a.ch.hideTag = true; a.heldKey = null; a.dead = false; a.ragT = 0; a.hp = a.maxHp; a.protect = 2.5; a.burn = a.venom = a.slow = a.stun = 0; a.buffs = {}; a.pos.copy(p); a.vel.set(0, 0, 0); if (a.tgt) a.tgt.p.copy(p); const h = a.held, ar = a.armour; a.held = null; a.setHeld(h); a.setArmour(ar);
     this.fx.ring(p.x, p.y + 0.1, p.z, 2.4, [0.4, 0.9, 1]); for (let i = 0; i < 24; i++) { const q = Math.random() * 6.28; this.fx.glow(p.x + Math.cos(q) * 0.6, p.y, p.z + Math.sin(q) * 0.6, 0, 2 + Math.random() * 3, 0, [0.3, 0.8, 1], 0.14, 0.8); } this.audio.play('warp', p);
   }
   respawn(a) { this.place(a); if (a.ai) this.initBot(a); else if (a === this.me && !this.creative) { this.kit(); a.setArmour([...this.arm]); this.curKey = '?'; this.select(0); } const p = a.pos.clone(); this.tell({ t: 'spawn', id: a.id, p: p.toArray().map(r2) }); this.revive(a, p); this.sendGear(a); }
@@ -228,9 +230,9 @@ export class Game {
   gone(id, by) { const d = this.drops.get(id); if (!d) return; this.drops.delete(id); this.freeDrop(d); if (by === this.me.id) { const left = this.give(d.item); this.audio.play(d.rare ? 'loot' : 'pickup', null, d.rare ? d.item.r / 2 : 1); if (d.rare) this.ui.got(d.item); if (left) this.dropItem(left, this.me.center, V(0, 3, 0)); } }
   grant(id, by) { const d = this.drops.get(id); if (!d) return; const a = this.actors.get(by); if (!a || a.pos.distanceTo(d.pos) > 7) return; this.tell({ t: 'gone', id, by }); this.gone(id, by); }
   updateDrops(dt) {
-    const me = this.me; for (const d of this.drops.values()) {
+    const me = this.me; this.magR = 2.6 + me.sumE('magnet') * 2.5; for (const d of this.drops.values()) {
       d.t += dt; const far = d.pos.distanceToSquared(me.pos) > 2200; d.m.visible = !far; if (d.beam) d.beam.visible = !far || d.item.r > 2; if (d.rest > 0) d.rest -= dt; else { if (d.rest !== undefined) { d.rest = undefined; d.still = 0; } d.vel.y -= 20 * dt; if (!this.world.loaded(d.pos.x, d.pos.z)) d.vel.y = 0; const wet = this.world.get(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) === B.water; if (wet) { d.vel.y += 26 * dt; d.vel.multiplyScalar(0.96); } moveBody(this.world, d, dt, 0); if (d.ground) { d.vel.x *= 0.8; d.vel.z *= 0.8; if ((d.still = (d.still ?? 0) + dt) > 0.6) d.rest = 0.5 + Math.random() * 0.3; } }
-      const c = V(me.pos.x, me.pos.y + 0.8, me.pos.z), D = c.distanceTo(d.pos); if (!me.dead && d.t > 0.7 && D < 2.6 && !(d.t < 3 && this.tossed?.some((q) => q.until > this.now && q.id === d.item.id && q.r === d.item.r)) && this.canTake(d.item)) { d.rest = undefined; d.still = 0; d.vel.add(c.sub(d.pos).normalize().multiplyScalar(dt * 60)); if (D < 1.15 && !(d.ask > this.now)) { d.ask = this.now + 1; if (this.host) this.grant(d.id, me.id); else this.tell({ t: 'take', id: d.id }); } }
+      const mg = this.magR ??= 2.6, c = V(me.pos.x, me.pos.y + 0.8, me.pos.z), D = c.distanceTo(d.pos); if (!me.dead && d.t > 0.7 && D < mg && !(d.t < 3 && this.tossed?.some((q) => q.until > this.now && q.id === d.item.id && q.r === d.item.r)) && this.canTake(d.item)) { d.rest = undefined; d.still = 0; d.vel.add(c.sub(d.pos).normalize().multiplyScalar(dt * 60)); if (D < 1.15 && !(d.ask > this.now)) { d.ask = this.now + 1; if (this.host) this.grant(d.id, me.id); else this.tell({ t: 'take', id: d.id }); } }
       const b = Math.sin(d.t * 2.4) * 0.06 + 0.16, l = this.world.light(d.pos.x, d.pos.y + 0.3, d.pos.z), s = d.m.userData.size; d.m.userData.u.uEnt.value.set(l[0], l[1]); if (d.m.userData.sprite) { const a = d.t * 1.6; d.m.rotation.set(0, a, 0); d.m.position.set(d.pos.x - Math.cos(a) * s / 2, d.pos.y + b, d.pos.z + Math.sin(a) * s / 2); } else { d.m.rotation.set(0, d.t * 1.6, 0); d.m.position.set(d.pos.x, d.pos.y + b + 0.1, d.pos.z); }
       if (d.beam) { d.beam.position.set(d.pos.x, d.pos.y, d.pos.z); if (Math.random() < dt * (2 + d.item.r * 3)) this.fx.glow(d.pos.x + (Math.random() - 0.5) * 0.6, d.pos.y, d.pos.z + (Math.random() - 0.5) * 0.6, 0, 0.8 + Math.random(), 0, d.c, 0.09, 1); }
       if (this.host && (d.t > (d.worth > 1 ? 180 : 80) || d.pos.y < -5)) { this.tell({ t: 'gone', id: d.id }); this.gone(d.id); }
@@ -248,6 +250,9 @@ export class Game {
       case 'bolt': { const q = vec(m.q); this.fx.bolt(p, q, m.c === 1 ? [0.75, 0.3, 1] : [0.55, 0.78, 1], num(m.l, 0, 1, 0.2)); this.audio.play(m.a === 'thunder' ? 'thunder' : 'zap', q); if (m.a === 'thunder') { this.fx.shake = Math.max(this.fx.shake, 0.4 / (1 + q.distanceTo(this.me.pos) * 0.05)); this.R.fx.flash = Math.max(this.R.fx.flash, 0.22 / (1 + q.distanceTo(this.me.pos) * 0.05)); } break; }
       case 'dash': for (let i = 0; i < 16; i++) { const q = vec(m.q), t = i / 16; this.fx.glow(lerp(p.x, q.x, t), lerp(p.y, q.y, t) + Math.random(), lerp(p.z, q.z, t), 0, 0.5, 0, c, 0.3, 0.45); } this.audio.play('swing', p); break;
       case 'warp': for (let i = 0; i < 30; i++) this.fx.glow(p.x, p.y + Math.random() * 1.8, p.z, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 5, [0.2, 1, 0.75], 0.18, 0.6); this.audio.play('warp', p); break;
+      case 'zone': this.addZone(String(m.z), p, num(m.s, 0, 12, 3), num(m.d, 0, 12, 4)); break;
+      case 'breath': { const q = vec(m.v, 1); for (let i = 0; i < 60; i++) { const s = 8 + Math.random() * 14; this.fx.glow(p.x, p.y - 0.2, p.z, q.x * s + (Math.random() - 0.5) * 7, q.y * s + (Math.random() - 0.5) * 4, q.z * s + (Math.random() - 0.5) * 7, [1, 0.3 + Math.random() * 0.4, 0.06], 0.5, 0.5, 0, 0.95); } this.fx.light(p.x + q.x * 3, p.y, p.z + q.z * 3, [9, 3.5, 0.8], 13, 0.6); this.audio.play('fire', p); break; }
+      case 'petals': for (let i = 0; i < 50; i++) { const a = Math.random() * 6.28, r = Math.random() * 4; this.fx.glow(p.x + Math.cos(a) * r, p.y + Math.random() * 0.4, p.z + Math.sin(a) * r, Math.cos(a + 1.6) * 2, 1.5 + Math.random() * 2, Math.sin(a + 1.6) * 2, i % 4 ? [1, 0.4, 0.72] : [1, 0.85, 0.4], 0.16, 1.3); } break;
       case 'vortex': this.addVortex(p, null); break; case 'flare': for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.28; this.fx.glow(p.x + Math.cos(a) * 0.5, p.y + 0.4, p.z + Math.sin(a) * 0.5, Math.cos(a) * 11, Math.random() * 3, Math.sin(a) * 11, [1, 0.4 + Math.random() * 0.3, 0.08], 0.5, 0.55, 0, 0.94); } this.fx.light(p.x, p.y + 1, p.z, [9, 3.5, 0.8], 14, 0.6); this.audio.play('fire', p); break;
     }
   }
@@ -278,6 +283,7 @@ export class Game {
     if (a.fly) v.y += ((i.jump ? 10 : i.sneak ? -10 : 0) - v.y) * k; else if (a.climb) { v.y = i.jump || a.hitWall ? 4 : i.sneak ? -3.4 : Math.max(v.y - 20 * dt, -1.2); } else if (wet || lava) { v.y += (i.jump ? 15 : i.sneak ? -12 : -4) * dt; v.y *= Math.exp(-2.6 * dt); if (i.jump && a.hitWall) v.y = 6; } else v.y -= 27 * dt;
     v.y = Math.max(v.y, -58); const jv = 8.8 + (a.buffs.jump > 0 ? 3.6 : 0);
     if (a.ground) a.jumps = 0; if (i.jump && !a.fly && a.stun <= 0) { if (a.ground && !wet) { v.y = jv; a.ground = false; if (i.sprint) { v.x *= 1.12; v.z *= 1.12; } a.jl = 0.1; } else if (!a.jh && !wet && !a.climb && a.jl <= 0 && !(a === this.me && this.creative) && a.jumps < 1 + a.sumE('leap')) { a.jumps++; v.y = jv * 0.95; if (i.x || i.z) { v.x += (wx - v.x) * 0.6; v.z += (wz - v.z) * 0.6; } this.airJump(a); this.tell({ t: 'dj', id: a.id }); } } a.jh = i.jump; a.jl = Math.max(0, (a.jl ?? 0) - dt);
+    if (a.buffs.feather > 0 && !a.fly && v.y < -6 && !a.slamming) v.y = -6; this.glide(a, i, dt);
     const was = a.ground, fall = v.y, ox = p.x, oz = p.z; a.stepped = 0;
     moveBody(w, a, dt); if (a.sneak && was && !a.ground && v.y <= 0) { const nx = p.x, nz = p.z, sup = (x, z) => !w.free(x, p.y - 0.6, z, 0.28, 0.5); if (!sup(nx, nz)) { if (sup(nx, oz)) p.z = oz; else if (sup(ox, nz)) p.x = ox; else { p.x = ox; p.z = oz; } v.x = v.z = 0; } }
     if (a === this.me && a.stepped) this.stepY = (this.stepY ?? 0) - a.stepped;
@@ -290,7 +296,7 @@ export class Game {
   landed(a, f) { const m = a.slamming; if (m) return; const ff = a.sumE('feather') * 0.3, d = (f - 15) * 3.6 * Math.max(0, 1 - ff); if (a.noFall > 0 || d < 1 || (a === this.me && this.creative)) return; this.hurt(a, null, d, V(0, 0, 0), { true: 1, w: 'fall' }); this.audio.play('thud', a.pos); if (f > 21 && !a.dead) this.rag(a, V(a.vel.x, 2, a.vel.z), 1.3, 0.1); }
   hazards(a, dt) {
     const w = this.world, p = a.pos, c = a.center, id = w.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z)), un = w.get(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z)); a.hz = (a.hz ?? 0) - dt; if (id === B.water) a.burn = 0;
-    if (a.hz <= 0) { a.hz = 0.5; if (id === B.lava) { a.burn = 4; this.hurt(a, null, 9, V(), { true: 1, w: 'lava' }); } else if (BLOCKS[un]?.hurt && !a.sneak && un !== B.lava) this.hurt(a, null, BLOCKS[un].hurt * 2, V(), { true: 1 }); if (a.burn > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 2.2, V(), { true: 1, w: 'fire', thorn: 1, proj: 1 }); if (p.y < -12) { a.protect = 0; this.hurt(a, null, 999, V(), { true: 1, w: 'void' }); } const rg = a.sumE('regen') + (a.buffs.regen > 0 ? 5 : 0); if (rg) this.heal(a, rg * 0.6); if (a.lastHitT <= 0) this.heal(a, 1.1); }
+    if (a.hz <= 0) { a.hz = 0.5; if (id === B.lava) { a.burn = 4; this.hurt(a, null, 9, V(), { true: 1, w: 'lava' }); } else if (BLOCKS[un]?.hurt && !a.sneak && un !== B.lava) this.hurt(a, null, BLOCKS[un].hurt * 2, V(), { true: 1 }); if (a.burn > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 2.2, V(), { true: 1, w: 'fire', thorn: 1, proj: 1 }); if (p.y < -12) { a.protect = 0; this.hurt(a, null, 999, V(), { true: 1, w: 'void' }); } if (a.venom > 0 && !a.dead) this.hurt(a, this.actors.get(a.lastHitT > 0 ? a.lastHit : -1), 1.9, V(), { true: 1, w: 'venom', thorn: 1, proj: 1 }); const rg = a.sumE('regen') + (a.buffs.regen > 0 ? 5 : 0); if (rg) this.heal(a, rg * 0.6); if (a.lastHitT <= 0) this.heal(a, 1.1); }
   }
 
   /** Simulation tick for everything in the world. */
@@ -298,13 +304,13 @@ export class Game {
     this.now = performance.now() / 1000; this.time = (this.time + dt / 720) % 1;
     for (const t of this.timers) t.t -= dt; const due = this.timers.filter((t) => t.t <= 0); if (due.length) { this.timers = this.timers.filter((t) => t.t > 0); for (const t of due) t.f(); } if (this.disposed) return;
     for (const a of [...this.actors.values()]) this.updateActor(a, dt);
-    this.updateProj(dt); this.updateDrops(dt); this.updateVortex(dt);
+    this.updateProj(dt); this.updateDrops(dt); this.updateVortex(dt); this.updateZones(dt);
     for (const c of this.corpses) { c.t -= dt; c.ch.rag?.update(dt, this.world, { corpse: true }); c.ch.update(dt, { pos: c.ch.P[0] }, this.world); if (c.t < 0) { const h = c.ch.P[1]; for (let i = 0; i < 18; i++) this.fx.glow(h.x, h.y, h.z, (Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3, [0.5, 0.55, 0.65], 0.2, 0.7); c.ch.dispose(); } } this.corpses = this.corpses.filter((c) => c.t >= 0);
     if (this.host) { if ((this.supplyT -= dt) < 0) { this.supplyT = 95; this.supply(); } if ((this.crateT -= dt) < 0) { this.crateT = 9 + Math.random() * 6; this.spawnCrate(); } } if (this.over > 0 && (this.over -= dt) <= 0) { this.over = 0; for (const a of this.actors.values()) a.kills = a.deaths = 0; this.ui.scores(); this.ui.toast('New round. First to ' + WIN + ' kills wins.'); }
     this.netTick(dt);
   }
   updateActor(a, dt) {
-    a.lastHitT = Math.max(0, a.lastHitT - dt); for (const k of ['burn', 'slow', 'stun']) if (a[k] > 0) a[k] -= dt; for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] -= dt; for (const k in a.cds) if (a.cds[k] > 0) a.cds[k] -= dt; if (a.mine && a.protect > 0) a.protect -= dt;
+    a.lastHitT = Math.max(0, a.lastHitT - dt); for (const k of ['burn', 'venom', 'slow', 'stun']) if (a[k] > 0) a[k] -= dt; for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] -= dt; for (const k in a.cds) if (a.cds[k] > 0) a.cds[k] -= dt; if (a.mine && a.protect > 0) a.protect -= dt; if (a.mine) a.inv = a.buffs.ghost > 0 && !a.dead; if (a !== this.me) a.ch.visible = !a.inv;
     const rg = a.ch.rag, wl = this.world.loaded(a.pos.x, a.pos.z);
     if (rg) {
       if (wl) rg.update(dt, this.world, { corpse: a.dead, flail: !a.dead && !rg.contact && rg.age > 0.25, thud: (x, y, z, v) => { this.audio.play('thud', { x, y, z }, clamp(v / 22, 0.1, 0.8)); if (v > 12 && a.mine && !a.dead) { a.thud = Math.max(a.thud ?? 0, v); } } });
@@ -316,11 +322,11 @@ export class Game {
       if (a.dead && a.mine && (a.respawn -= dt) <= 0 && (a.bot || this.wantRespawn)) return this.respawn(a);
     } else if (a.mine) { if (a === this.me) this.controlMe(a, dt); else if (this.host) this.updateBot(a, dt); if (!a.dead && wl) this.hazards(a, dt); }
     else if (a.tgt) { const k = 1 - Math.exp(-dt * 13), t = a.tgt; t.p.addScaledVector(t.v, dt * 0.85); if (a.ground) t.p.y = t.p.y; a.pos.lerp(t.p, k); a.vel.lerp(t.v, k); let dy = (t.yaw - a.yaw) % 6.28318; if (dy > Math.PI) dy -= 6.28318; if (dy < -Math.PI) dy += 6.28318; a.yaw += dy * k; a.pitch += (t.pitch - a.pitch) * k; a.stepD += Math.hypot(a.vel.x, a.vel.z) * dt; if (a.stepD > 2.1 && a.ground) { a.stepD = 0; const g = BLOCKS[this.world.get(Math.floor(a.pos.x), Math.floor(a.pos.y - 0.3), Math.floor(a.pos.z))]; if (g?.id) this.audio.play('step:' + g.snd, a.pos, 0.8); } }
-    const t = a.ch.tint; if (a.slow > 0) { t[0] = 0.35; t[1] = 0.7; t[2] = 1; t[3] = 0.4; } else if (a.protect > 0) { t[0] = 0.6; t[1] = 0.95; t[2] = 1; t[3] = 0.25; } else t[3] = 0;
+    const t = a.ch.tint; if (a.slow > 0) { t[0] = 0.35; t[1] = 0.7; t[2] = 1; t[3] = 0.4; } else if (a.protect > 0) { t[0] = 0.6; t[1] = 0.95; t[2] = 1; t[3] = 0.25; } else if (a.venom > 0) { t[0] = 0.35; t[1] = 1; t[2] = 0.2; t[3] = 0.35; } else t[3] = 0;
     if (a.burn > 0 && Math.random() < dt * 40) { const c = a.center; this.fx.glow(c.x + (Math.random() - 0.5) * 0.6, c.y + (Math.random() - 0.5) * 1.3, c.z + (Math.random() - 0.5) * 0.6, 0, 2, 0, [1, 0.42, 0.08], 0.32, 0.5); }
     a.ch.update(dt, a, this.world); a.ch.setTag(a.hp / a.maxHp);
   }
   actorsNear(p, r, not) { const o = []; for (const a of this.actors.values()) if (a !== not && !a.dead) { const d = a.center.distanceTo(p); if (d < r) o.push([a, d]); } return o.sort((x, y) => x[1] - y[1]); }
   sees(a, b) { const e = a.eye, c = b.center, d = c.sub(e), l = d.length(); return !this.world.raycast(e, d.divideScalar(l || 1), l - 0.4); }
 }
-for (const m of [combat, bots, player]) Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(m));
+for (const m of [combat, arsenal, bots, player]) Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(m));

@@ -1,0 +1,46 @@
+// Pixel art for the second batch of items. P is the 32x32 painter from items.js, A the rarity colour.
+const W0 = '#7a5430', W1 = '#a87a48', POT = { potion_stone: '#9aa4b5', potion_ghost: '#e8ecff', potion_haste: '#ffd23e', potion_ore: '#2dff84', potion_feather: '#ffc8ec' };
+export const potionColor = (id) => POT[id];
+/** Draws the item and returns true, or returns false when it is not one of these. */
+export function sprite(P, id, A) {
+  const bomb = (c, hi, band) => P.ci(15, 19, 9, c, hi).re(12, 6, 7, 5, '#8b95a5').ln(18, 6, 24, 4, 1, '#c9b28a').ci(26, 4, 2, '#ffb02e', '#fff').ln(7, 19, 23, 19, 1, band);
+  switch (id) {
+    case 'rapier': P.ln(3, 29, 8, 24, 2, '#2a2436', '#5a4a70').ln(10, 21, 29, 2, 1, '#dfe6f2', '#ffffff').ln(6, 19, 13, 26, 1.5, A).ci(8, 18, 1.5, A).ci(14, 24, 1.5, A).ci(11, 21, 2, '#ffd257', '#fff2a8'); break;
+    case 'mace': P.ln(3, 29, 18, 14, 2.5, W0, W1).ci(22, 10, 6, '#6c7482', '#a9b3c2'); for (const [x, y] of [[22, 2], [30, 10], [14, 10], [22, 18], [28, 4], [16, 4], [28, 16]]) P.ln(22, 10, x, y, 1, '#8f99a9').p(x, y, '#ffffff'); P.ci(22, 10, 2, A); break;
+    case 'halberd': P.ln(2, 30, 22, 10, 1.5, W0, W1).poly([[15, 5], [23, 8], [21, 17], [13, 15], [10, 9]], '#cfd6e0', '#ffffff').ln(23, 9, 30, 2, 2.5, '#dfe6f2', '#ffffff').ln(23, 12, 27, 16, 2, '#9aa6b8').ci(20, 12, 1.6, A).ln(12, 17, 15, 20, 1.5, '#ff5a2a'); break;
+    case 'whip': P.ln(3, 29, 10, 22, 3, '#3a2a1e', '#6a4a30').ci(11, 21, 1.5, A).ln(11, 21, 17, 20, 1.5, '#4f8f3a', '#8ad060').ln(17, 20, 20, 14, 1.5, '#4f8f3a', '#8ad060').ln(20, 14, 14, 9, 1.5, '#4f8f3a', '#8ad060').ln(14, 9, 20, 4, 1, '#4f8f3a', '#8ad060').ln(20, 4, 28, 6, 0.5, '#8ad060').ci(28, 6, 1.2, '#c0ff6a'); break;
+    case 'pan': P.ln(3, 29, 13, 19, 3, '#2c3038', '#5a6270').ci(20, 12, 9, '#3a3f4a', '#6a7282').ci(20, 12, 6, '#23262e', '#3a3f4a').ci(19, 12, 3, '#fff8ea').ci(19, 12, 1, '#ffb02e').ci(13, 19, 1.3, A); break;
+    case 'fish': P.poly([[10, 20], [15, 10], [25, 5], [29, 6], [26, 15], [17, 22]], '#4a9ac8', '#a8e0ff').poly([[10, 20], [2, 21], [5, 25], [9, 30], [13, 23]], '#2f78a8').ln(16, 18, 25, 10, 1, '#e8f6ff').ci(25, 9, 1.5, '#ffffff').p(25, 9, '#101018').ln(17, 9, 19, 5, 1.5, A).ln(20, 20, 23, 23, 1, A); break;
+    case 'shield': P.poly([[5, 5], [27, 5], [27, 18], [16, 30], [5, 18]], '#7a5430', '#a87a48').ln(5, 5, 27, 5, 2, '#aab4c4').ln(5, 5, 5, 18, 2, '#aab4c4').ln(27, 5, 27, 18, 2, '#7d8797').ln(5, 18, 16, 29, 2, '#aab4c4').ln(27, 18, 16, 29, 2, '#7d8797').ci(16, 14, 5, A, '#ffffff').ci(16, 14, 2, '#3a3026'); break;
+    case 'crossbow': P.ln(4, 28, 22, 10, 3, W0, W1).ln(11, 5, 27, 21, 2, '#8f99a9', '#dfe6f2').ln(11, 5, 13, 19, 0, '#e8e4da').ln(27, 21, 13, 19, 0, '#e8e4da').ln(13, 19, 28, 4, 0.5, '#ffffff').ci(28, 4, 1, A).ln(12, 21, 14, 26, 1.5, '#2f3038').ci(19, 13, 1.6, A); break;
+    case 'rattler': P.ln(3, 25, 9, 20, 4, '#2f3340', '#5a6274').ln(9, 20, 22, 9, 5, '#3c424f', '#788296').ln(22, 9, 30, 2, 2, '#98a3b5', '#dfe6f2').ln(14, 19, 20, 27, 3, '#c9a13a', '#ffe28a').ln(9, 21, 11, 27, 2, '#2f3340').ln(13, 15, 19, 10, 1, A).ci(25, 6, 1, A); break;
+    case 'boomerang': P.ln(4, 20, 16, 6, 5, '#b8642a', '#ff9a4a').ln(16, 6, 28, 20, 5, '#b8642a', '#ff9a4a').ci(16, 7, 2.5, A, '#fff').ln(5, 17, 9, 21, 1, '#ffe28a').ln(27, 17, 23, 21, 1, '#ffe28a'); break;
+    case 'phoenixbow': P.ln(7, 27, 9, 14, 2.5, '#b02a12', '#ff7a2a').ln(9, 14, 15, 9, 2.5, '#b02a12', '#ff7a2a').ln(15, 9, 27, 7, 2.5, '#b02a12', '#ff7a2a').ln(9, 15, 3, 11, 1.5, '#ffb02e', '#fff0a0').ln(14, 9, 10, 3, 1.5, '#ffb02e', '#fff0a0').ln(7, 27, 27, 7, 0, '#fff0a0').ci(11, 11, 2, A, '#fff').ci(7, 27, 1, '#ffb02e').ci(27, 7, 1, '#ffb02e'); break;
+    case 'venomstaff': case 'petalstaff': case 'cometstaff': { const k = { venomstaff: ['#7fe02a', '#e4ffb0'], petalstaff: ['#ff7ab8', '#ffe4f2'], cometstaff: ['#ff8a3a', '#fff2c0'] }[id]; P.ln(4, 29, 19, 13, 2, W0, W1); if (id === 'venomstaff') P.ln(19, 13, 16, 7, 1.5, A).ln(16, 7, 22, 2, 1.5, A).ln(22, 2, 29, 5, 1.5, A).ln(29, 5, 28, 12, 1, A).ci(23, 8, 3.4, k[0], k[1]); else if (id === 'petalstaff') { for (let i = 0; i < 5; i++) P.ci(Math.round(23 + Math.cos(i * 1.257) * 5), Math.round(8 + Math.sin(i * 1.257) * 5), 2.6, k[0], k[1]); P.ci(23, 8, 2, '#ffd257').ln(16, 16, 12, 15, 1.5, '#5aa83a').ci(19, 13, 1.3, A); } else P.ci(22, 9, 5, '#6a4636', '#a87860').ci(22, 9, 2, k[0], k[1]).ln(25, 5, 30, 1, 2, k[0], k[1]).ln(27, 9, 31, 7, 1, '#ffb02e').ln(21, 3, 23, 0, 1, '#ffb02e').ci(18, 14, 1.5, A); break; }
+    case 'glider': P.poly([[16, 3], [31, 15], [16, 12], [1, 15]], A, '#ffffff').ln(16, 4, 16, 27, 1, W0, W1).ln(2, 15, 16, 24, 0.5, '#c9b28a').ln(30, 15, 16, 24, 0.5, '#c9b28a').ln(11, 25, 21, 25, 1.5, W0); break;
+    case 'radar': P.re(7, 9, 18, 20, '#3a404c').re(7, 9, 18, 2, '#788296').ln(22, 9, 25, 2, 1, '#98a3b5').ci(25, 2, 1.2, A).ci(16, 18, 6, '#0d3a1e', '#1c6a38').ln(16, 18, 20, 14, 1, '#5aff8a').ci(13, 20, 1, '#ffb02e').re(10, 26, 3, 2, A).re(15, 26, 3, 2, '#98a3b5').re(20, 26, 3, 2, '#98a3b5'); break;
+    case 'snowball': P.ci(16, 17, 9, '#dcebf8', '#ffffff').ci(20, 21, 2, '#b8d0e4').ci(12, 20, 1, '#b8d0e4'); break;
+    case 'frostbomb': bomb('#3a8ac8', '#c8f2ff', '#ffffff').ln(15, 12, 15, 26, 0, '#ffffff').ln(10, 14, 20, 24, 0, '#ffffff').ln(20, 14, 10, 24, 0, '#ffffff'); break;
+    case 'firebomb': P.poly([[11, 12], [20, 12], [24, 18], [23, 29], [8, 29], [7, 18]], '#b84a1a', '#ffa04a').re(13, 7, 6, 6, '#cfe2ee').re(12, 20, 8, 6, '#ffd257').ln(16, 7, 19, 2, 2, '#ff5a2a', '#ffe07a').ci(20, 2, 1.5, '#fff0a0'); break;
+    case 'voidbomb': bomb('#1c1030', '#6a3ab0', '#b04aff').ci(15, 19, 4, '#050208').ci(14, 18, 1, '#f0c8ff'); break;
+    case 'stormbottle': P.ci(16, 20, 9, '#cfe2ee').ci(16, 20, 7, '#3a4a78', '#7a90d0').re(13, 5, 6, 7, '#cfe2ee').re(12, 2, 8, 4, W0).poly([[17, 13], [12, 21], [16, 21], [14, 28], [21, 18], [17, 18], [20, 13]], '#ffe23f', '#ffffff'); break;
+    case 'boingbomb': bomb('#e8489a', '#ffc0e0', '#ffe27a').ln(12, 15, 18, 15, 1, '#ffffff').ln(18, 17, 12, 19, 1, '#ffffff').ln(12, 21, 18, 23, 1, '#ffffff'); break;
+    case 'cookie': P.ci(16, 16, 10, '#c8863c', '#eab468').ci(12, 12, 1.5, '#4a2a16').ci(20, 13, 1.5, '#4a2a16').ci(14, 20, 1.5, '#4a2a16').ci(21, 20, 1.5, '#4a2a16').ci(17, 16, 1, '#4a2a16'); break;
+    case 'stew': P.poly([[3, 15], [29, 15], [25, 27], [7, 27]], W0, W1).re(4, 12, 24, 4, '#a85a2a').ci(11, 12, 2.5, '#d8b088', '#fff0d8').ci(19, 12, 2.5, '#c8402a', '#ff8a6a').ln(11, 8, 13, 3, 0.5, '#ffffff').ln(19, 8, 21, 3, 0.5, '#ffffff'); break;
+    case 'honeycake': P.re(5, 14, 22, 13, '#e0a85a').re(5, 14, 22, 4, '#ffc83a').ln(8, 18, 8, 21, 1, '#ffc83a').ln(15, 18, 15, 23, 1, '#ffc83a').ln(22, 18, 22, 20, 1, '#ffc83a').re(5, 22, 22, 1, '#b87a34').re(15, 7, 2, 7, '#ffffff').ci(16, 5, 1.6, '#ff8a2a', '#fff0a0'); break;
+    case 'glowpie': P.poly([[3, 16], [29, 16], [24, 26], [8, 26]], '#b87a34', '#e0a85a').re(5, 11, 22, 6, '#4fe0c8').ln(6, 12, 26, 12, 1, '#b8fff0').ln(10, 11, 12, 17, 1, '#e0a85a').ln(17, 11, 19, 17, 1, '#e0a85a').ln(24, 11, 25, 16, 1, '#e0a85a'); break;
+    case 'chili': P.ln(21, 9, 21, 16, 5, '#d8221c', '#ff7a5a').ln(21, 16, 15, 24, 4, '#d8221c', '#ff7a5a').ln(15, 24, 6, 27, 2, '#d8221c').ln(20, 7, 23, 3, 1.5, '#5aa83a').re(18, 6, 7, 2, '#5aa83a'); break;
+    case 'megaapple': P.ci(16, 19, 9, '#b04aff', '#ffd6ff').ci(17, 20, 6, '#f6b81f', '#fff0a0').ln(16, 11, 18, 4, 1, W0).ln(18, 6, 24, 4, 2, '#5aa83a').p(6, 8, '#fff').p(26, 11, '#fff').p(5, 25, '#fff').p(28, 27, '#fff'); break;
+    case 'coin': P.ci(16, 16, 11, '#e0a020', '#ffe28a').ci(16, 16, 8, '#ffc83a', '#fff4b0').re(14, 10, 4, 12, '#b07810').re(15, 11, 2, 10, '#ffe28a'); break;
+    case 'ruby': P.poly([[9, 5], [23, 5], [29, 13], [16, 29], [3, 13]], '#e0284a', '#ffb0bc').ln(4, 13, 28, 13, 0, '#8a0f28').ln(12, 13, 16, 27, 0, '#8a0f28').ln(20, 13, 16, 27, 0, '#8a0f28'); break;
+    case 'sapphire': P.poly([[11, 3], [21, 3], [28, 11], [28, 21], [21, 29], [11, 29], [4, 21], [4, 11]], '#2f62e8', '#b8ccff').re(11, 11, 10, 10, '#5a88ff').ln(11, 3, 11, 29, 0, '#15308a').ln(21, 3, 21, 29, 0, '#15308a'); break;
+    case 'mythril': P.poly([[4, 22], [10, 12], [28, 12], [26, 22]], '#8fe0d0').poly([[10, 12], [14, 8], [29, 8], [28, 12]], '#ecfffa').ln(4, 22, 26, 22, 1.5, '#4a8f88').ln(12, 17, 20, 17, 1, '#ecfffa'); break;
+    case 'bone': P.ln(9, 23, 23, 9, 4, '#eadfc0', '#fffaf0').ci(7, 21, 3, '#eadfc0', '#fffaf0').ci(11, 26, 3, '#eadfc0', '#fffaf0').ci(21, 6, 3, '#eadfc0', '#fffaf0').ci(26, 11, 3, '#eadfc0', '#fffaf0').ln(13, 19, 15, 21, 0.5, '#a8825a').ln(17, 15, 19, 17, 0.5, '#a8825a'); break;
+    default: {
+      if (POT[id]) { const k = POT[id]; P.poly([[13, 11], [19, 11], [27, 28], [5, 28]], '#cfe2ee').poly([[12, 17], [20, 17], [25, 27], [7, 27]], k, '#ffffff').re(13, 6, 6, 7, '#cfe2ee').re(12, 3, 8, 4, W0); break; }
+      if (id === 'bp_stairs' || id === 'bp_bunker' || id === 'bp_pyramid') { P.re(4, 5, 24, 22, '#2a62b8').re(4, 5, 24, 2, '#e6f0ff').re(4, 25, 24, 2, '#e6f0ff'); if (id === 'bp_stairs') for (let i = 0; i < 5; i++) P.re(7 + i * 4, 21 - i * 3, 4, 2 + i * 3, '#dcebff'); else if (id === 'bp_bunker') P.re(8, 14, 16, 9, '#dcebff').re(11, 11, 10, 3, '#dcebff').re(14, 18, 4, 5, '#2a62b8'); else P.poly([[6, 23], [16, 9], [26, 23]], '#dcebff').re(14, 19, 4, 4, '#2a62b8'); break; }
+      return false;
+    }
+  }
+  return true;
+}
