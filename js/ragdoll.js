@@ -48,7 +48,7 @@ export class Ragdoll {
     const hp = this.hips, hid = w.get(Math.floor(hp.x), Math.floor(hp.y), Math.floor(hp.z)), wet = hid === B.water || hid === B.lava;
     for (let i = 0; i < N; i++) {
       const j = i * 3, dm = wet ? 0.965 : 0.9985; let vx = (p[j] - q[j]) * dm, vy = (p[j + 1] - q[j + 1]) * dm, vz = (p[j + 2] - q[j + 2]) * dm;
-      const sp = Math.hypot(vx, vy, vz), mx = 0.55; if (sp > mx) { const k = mx / sp; vx *= k; vy *= k; vz *= k; }
+      const sp = Math.hypot(vx, vy, vz), mx = o.max || 0.55; if (sp > mx) { const k = mx / sp; vx *= k; vy *= k; vz *= k; }
       move += sp; q[j] = p[j]; q[j + 1] = p[j + 1]; q[j + 2] = p[j + 2];
       p[j] += vx; p[j + 1] += vy - (wet ? -g * 0.12 * (i === NECK || i === HEAD ? 3 : 1) : g); p[j + 2] += vz;
     }

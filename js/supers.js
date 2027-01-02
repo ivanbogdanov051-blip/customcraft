@@ -2,32 +2,33 @@
 import * as THREE from '../lib/three.module.min.js';
 import { B, BLOCKS, CRATE, SOLID } from './blocks.js';
 import { RAR, stat, ench } from './items.js';
-import { clamp } from './noise.js';
+import { clamp } from './noise.js'; import { NUKE_T, CLOUD_T } from './customs.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 1) => (Math.random() - 0.5) * 2 * a, UP = V(0, 1, 0), PUSH = 0.01;
 const arr = (v) => v.toArray().map((q) => +q.toFixed(2)), muzzle = (a, d) => a.eye.addScaledVector(d, 0.8).add(V(Math.cos(a.yaw) * 0.25, -0.22, -Math.sin(a.yaw) * 0.25));
 const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.IcosahedronGeometry(1, 2), ringG = new THREE.TorusGeometry(1, 0.09, 6, 40), mats = new Map();
 const M = (r, g, b, a = 1) => { const k = [r, g, b, a].join(); if (!mats.has(k)) mats.set(k, new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: a < 1, opacity: a, depthWrite: a === 1, side: THREE.DoubleSide })); return mats.get(k); };
 const part = (g, geo, m, s, p = [0, 0, 0]) => { const q = new THREE.Mesh(geo, m); q.scale.set(...s); q.position.set(...p); q.frustumCulled = false; if (m.transparent) q.layers.set(1); g.add(q); return q; };
-const SUP = { hole: 5, sun: 4.2, dragon: 4.6, wave: 3.2, tractor: 2.2 }; // how long each one lasts
+const SUP = { hole: 5, sun: 4.2, dragon: 4.6, wave: 3.2, tractor: 2.2, swirl: 0.72, doom: NUKE_T, mush: CLOUD_T }; // how long each one lasts
 
 export const supers = {
   // ---- things that fly around and that everyone sees ----
   /** x: {v: [x, y, z], r, dmg}. Only the owner's copy hurts anyone. */
   sup(k, p, by, it, x = {}) { this.addSup(k, p, by, it, x); this.tell({ t: 'fx', k: 'sup', z: k, p: arr(p), v: x.v, s: x.r }); },
   addSup(k, p, by = null, it = null, x = {}) {
-    if (!Object.hasOwn(SUP, k)) return; this.sups ??= []; if (this.sups.length > 9) this.freeSup(this.sups.shift()); const g = new THREE.Group(), s = { k, p: p.clone(), p0: p.clone(), by, it, r: x.r ?? 10, v: V(...(x.v ?? [0, 0, 0])), dmg: x.dmg ?? 10, t: 0, n: 0, g, hit: new Map() };
+    if (!Object.hasOwn(SUP, k)) return; this.sups ??= []; if (this.sups.length > 9) this.freeSup(this.sups.shift()); const g = new THREE.Group(), s = { k, p: p.clone(), p0: p.clone(), by, it, r: x.r ?? 10, v: V(...(x.v ?? [0, 0, 0])), dmg: x.dmg ?? 10, who: x.who, t: 0, n: 0, g, hit: new Map() };
     if (k === 'hole') { s.a = part(g, ball, M(0, 0, 0), [1, 1, 1]); s.b = part(g, ringG, M(3, 1.2, 0.4), [1, 1, 1]); s.c = part(g, ringG, M(1.6, 0.4, 3), [1, 1, 1]); } else if (k === 'sun') { s.a = part(g, ball, M(7, 3.6, 0.9), [3.2, 3.2, 3.2]); s.b = part(g, ball, M(2, 0.7, 0.1, 0.25), [4.4, 4.4, 4.4]); }
     else if (k === 'wave') { for (let i = -4; i <= 4; i++) { const h = 5.4 - Math.abs(i) * 0.3; part(g, box, M(0.06, 0.3, 0.75, 0.62), [1.7, h, 1.5], [i * 1.65, h / 2, 0]); part(g, box, M(0.1, 0.45, 0.95, 0.55), [1.7, h * 0.55, 1.4], [i * 1.65, h * 0.27, 1.3]); part(g, box, M(1.1, 1.4, 1.6), [1.7, 0.45, 1.3], [i * 1.65, h, -0.55]); } } else if (k === 'dragon') {
       const C = M(0.5, 0.05, 0.03), D = M(0.24, 0.02, 0.02), E = M(0.9, 0.35, 0.08); s.seg = []; for (let i = 0; i < 12; i++) { const w = i === 0 ? 1 : i < 4 ? 1.5 : 1.5 - (i - 3) * 0.15, q = new THREE.Group(); part(q, box, i % 2 ? D : C, [w, w * 0.9, 1.3]); part(q, box, E, [0.2, 0.5, 0.6], [0, w * 0.6, 0]); g.add(q); s.seg.push(q); }
       const h = s.seg[0]; part(h, box, C, [1.5, 1.1, 1.6], [0, 0.2, -0.9]); part(h, box, D, [1, 0.5, 1.3], [0, 0.05, -2.1]); part(h, box, D, [0.9, 0.22, 1.2], [0, -0.45, -1.8]); for (const q of [-1, 1]) { part(h, box, M(9, 5, 0.6), [0.28, 0.24, 0.12], [q * 0.5, 0.45, -1.72]); part(h, box, M(0.9, 0.8, 0.6), [0.2, 0.2, 1.1], [q * 0.5, 0.95, -0.1]); }
       s.w = [-1, 1].map((q) => { const w = new THREE.Group(); w.position.set(q * 0.6, 0.4, 0); part(w, box, C, [3.4, 0.2, 0.35], [q * 1.7, 0, -0.8]); part(w, box, D, [3.3, 0.07, 2], [q * 1.65, 0, 0.2]); const o = new THREE.Group(); o.position.x = q * 3.4; part(o, box, C, [3, 0.16, 0.3], [q * 1.5, 0, -0.7]); part(o, box, D, [2.9, 0.06, 1.6], [q * 1.45, 0, 0.1]); w.add(o); w.o = o; s.seg[2].add(w); return w; });
     } else if (k === 'tractor') g.add((s.m = this.fx.beam(0, 0, 0, [0.3, 1, 0.45], 46, 2.4, 1)));
-    g.position.copy(p); this.scene.add(g); this.sups.push(s); if (k === 'dragon') this.audio.play('roar', p); else this.audio.play({ hole: 'vortex', sun: 'horn', wave: 'splash', tractor: 'warp' }[k], p);
+    else if (k === 'swirl') { s.m3 = this.bombMesh(); s.m3.scale.setScalar(4.4); g.add(s.m3); } else if (k === 'doom') this.initDoom(s); else if (k === 'mush') this.initMush(s);
+    g.position.copy(p); this.scene.add(g); this.sups.push(s); if (k === 'dragon') this.audio.play('roar', p); else this.audio.play({ hole: 'vortex', sun: 'horn', wave: 'splash', tractor: 'warp' }[k] ?? 'swing', p);
   },
-  freeSup(s) { this.scene.remove(s.g); if (s.m) s.m.material.dispose(); },
+  freeSup(s) { this.scene.remove(s.g); s.im?.dispose(); if (s.m) s.m.material.dispose(); },
   updateSups(dt) {
-    if (!this.sups?.length) return; const near = (p, r, s) => this.actorsNear(p, r, s.by);
+    this.quakeTick(dt); if (!this.sups?.length) return; const near = (p, r, s) => this.actorsNear(p, r, s.by);
     for (const s of this.sups) {
       s.t += dt; const { p, g, by, t } = s, D = SUP[s.k], tick = by && (s.n -= dt) <= 0, far = 1 / (1 + p.distanceTo(this.me.pos) * 0.04); switch (s.k) {
         case 'hole': {
@@ -52,9 +53,11 @@ export const supers = {
           for (let i = 0; i < 3; i++) this.fx.glow(p.x + rnd(0.5), p.y, p.z + rnd(0.5), d.x * 5 + rnd(2), -3, d.z * 5 + rnd(2), [1, 0.42, 0.06], 0.6, 0.5); if (t > 1.9 && !s.r2) { s.r2 = 1; this.audio.play('roar', p); }
           if (tick) { s.n = 0.16; const gr = V(p.x + d.x * 5, s.p0.y - 11, p.z + d.z * 5), e = near(gr, 13, s).filter(([b]) => !(b.protect > 0) && !b.inv), b = e.length ? e[(Math.random() * Math.min(3, e.length)) | 0][0] : null, q = b ? b.center : gr.add(V(rnd(5), 0, rnd(5))), o = p.clone().addScaledVector(d, 2); this.fire(by, 'fire', o, q.sub(o).normalize().multiplyScalar(38), { it: s.it, dmg: s.dmg, kb: 9, aoe: 3, c: RAR[s.it.r].c, np: 1, quiet: 1 }); if (Math.random() < 0.3) this.audio.play('fire', p); } break;
         }
+        case 'swirl': { const a = s.who; if (!a || a.dead) { s.t = 99; break; } const w = a.yaw + (t / 0.62) * 6.283, f = V(-Math.sin(w), 0, -Math.cos(w)), q = s.r * 0.55; p.copy(a.center).addScaledVector(f, q); p.y += 0.1; s.m3.rotation.set(Math.PI / 2, 0, 0); g.rotation.y = w; for (let i = 0; i < 7; i++) { const u = w - Math.random() * 0.5, e = s.r * (0.35 + Math.random() * 0.65); this.fx.glow(a.pos.x - Math.sin(u) * e, a.pos.y + 0.4 + Math.random() * 1.6, a.pos.z - Math.cos(u) * e, -Math.cos(w) * 6, 1, Math.sin(w) * 6, i % 2 ? [1, 0.6, 0.15] : [0.8, 0.8, 0.75], 0.4, 0.35); } break; }
+        case 'doom': this.doomTick(s, dt); break; case 'mush': this.mushTick(s, dt); break;
         case 'tractor': for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28, r = Math.random() * 2.4; this.fx.glow(p.x + Math.cos(a) * r, p.y + Math.random() * 3, p.z + Math.sin(a) * r, 0, 12, 0, [0.35, 1, 0.5], 0.25, 1); } this.fx.extra?.push({ x: p.x, y: p.y + 3, z: p.z, c: [1, 5, 1.6], r: 12 }); s.m.scale.x = s.m.scale.z = 2.4 * Math.min(1, t * 5, (D - t) * 4); break;
       }
-      if (s.k !== 'wave' && s.k !== 'dragon') g.position.copy(p); if (t > D) { s.end = 1; this.freeSup(s); }
+      if (!['wave', 'dragon', 'doom'].includes(s.k)) g.position.copy(p); if (t > D) { s.end = 1; this.freeSup(s); }
     } this.sups = this.sups.filter((s) => !s.end);
   },
   /** How far up is open, for things that come down from above. */
@@ -113,6 +116,7 @@ export const supers = {
       case 'dragons': { const n = 1 + (R > 1 ? 1 : 0) + (R > 3 ? 1 : 0), h = Math.min(12, this.roof(a.pos, 16) - 2); this.swing(a, 'cast', 0.7, false); ring(4, [1, 0.35, 0.08], 'horn'); for (let i = 0; i < n; i++) this.after(0.2 + i * 0.55, () => { if (!ok()) return; const d = flat.clone().applyAxisAngle(UP, (i - (n - 1) / 2) * 0.5), p = a.pos.clone().addScaledVector(d, -18).add(V(0, Math.max(4, h), 0)); this.sup('dragon', p, a, it, { v: arr(d.multiplyScalar(18)), dmg: s.dmg * 0.55 * pw }); }); break; }
       case 'tsunami': { this.swing(a, 'over', 0.5, false); for (let w = 0; w < (R > 3 ? 2 : 1); w++) this.after(w * 0.9, () => { if (!ok()) return; const p = a.pos.clone().addScaledVector(flat, 2.5); this.sup('wave', p, a, it, { v: arr(flat.clone().multiplyScalar(16)), dmg: s.dmg * 1.9 * pw }); }); break; }
       case 'starfall': { const p = at(90), n = 22 + R * 4, w = 14 + R, H = this.roof(p, 44); ring(w, [1, 0.9, 0.4], 'horn', p); this.swing(a, 'recoil', 0.5, false); for (let i = 0; i < n; i++) this.after(0.5 + i * 0.1, () => { if (a.dead) return; const t = i % 4 === 0 && this.actorsNear(p, w, a)[(Math.random() * 3) | 0], g = i * 2.4, d = w * Math.sqrt((i + 0.4) / n), q = t ? t[0].center : V(p.x + Math.cos(g) * d, p.y, p.z + Math.sin(g) * d), o = V(q.x + 5, p.y + H, q.z + rnd(4)); this.fire(a, 'comet', o, q.sub(o).normalize().multiplyScalar(56), { it, dmg: Math.min(90, s.dmg * 0.75 * pw), kb: 14, aoe: 3.4, c, quiet: i % 3, np: 1 }); }); break; }
+      case 'doomsday': return a.bot ? false : this.doomsday(a, it, s, R);
       default: return false;
     } return true;
   },
