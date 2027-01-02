@@ -10,7 +10,7 @@ import { combat } from './combat.js';
 import { bots } from './bots.js';
 import { player } from './player.js';
 import { arsenal } from './arsenal.js';
-import { enchants } from './enchants.js';
+import { enchants } from './enchants.js'; import { weapons, rayFx } from './weapons.js';
 import { monsters, MOBS, mobSkin } from './monsters.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -129,7 +129,7 @@ export class Game {
       case 'spawn': { const a = own(m.id); if (a) { this.revive(a, vec(m.p)); relay(); } return; }
       case 'sw': { const a = own(m.id); if (a) { a.ch.doSwing(String(m.k), num(m.d, 0.1, 2, 0.3)); if (m.s) this.slashFx(a, m.k); relay(); } return; }
       case 'em': { const a = own(m.id); if (a && Object.hasOwn(EMOTES, m.n)) { a.ch.playEmote(m.n); relay(); } return; }
-      case 'proj': { const a = A(m.by); if (a && (!host || a.owner === from)) { this.addProj(m.k, a, vec(m.p), vec(m.v, 120), { c: m.c, block: num(m.b, 0, NB - 1), aoe: num(m.o, 0, 12), ghost: m.g === 1, bounce: num(m.n, 0, 6) | 0 }, false); relay(); } return; }
+      case 'proj': { const a = A(m.by); if (a && (!host || a.owner === from)) { this.addProj(m.k, a, vec(m.p), vec(m.v, 120), { c: m.c, block: num(m.b, 0, NB - 1), aoe: num(m.o, 0, 12), ghost: m.g === 1, bounce: num(m.n, 0, 6) | 0, off: num(m.f, -2, 2) }, false); relay(); } return; }
       case 'boom': this.boomFx(vec(m.p), num(m.r, 0, 12), m.c); relay(); return;
       case 'fx': this.playFx(m); relay(); return;
       case 'imp': { const a = A(m.id); if (a?.mine) this.impulse(a, vec(m.k, 70), m.s); else if (host && a) this.net.send(m, a.owner); return; }
@@ -257,6 +257,9 @@ export class Game {
       case 'warp': for (let i = 0; i < 30; i++) this.fx.glow(p.x, p.y + Math.random() * 1.8, p.z, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 5, [0.2, 1, 0.75], 0.18, 0.6); this.audio.play('warp', p); break;
       case 'zone': this.addZone(String(m.z), p, num(m.s, 0, 12, 3), num(m.d, 0, 12, 4), null, null, { v: Array.isArray(m.v) ? [num(m.v[0], -20, 20), num(m.v[1], -20, 20)] : null, id: m.id | 0 }); break;
       case 'breath': { const q = vec(m.v, 1); for (let i = 0; i < 60; i++) { const s = 8 + Math.random() * 14; this.fx.glow(p.x, p.y - 0.2, p.z, q.x * s + (Math.random() - 0.5) * 7, q.y * s + (Math.random() - 0.5) * 4, q.z * s + (Math.random() - 0.5) * 7, [1, 0.3 + Math.random() * 0.4, 0.06], 0.5, 0.5, 0, 0.95); } this.fx.light(p.x + q.x * 3, p.y, p.z + q.z * 3, [9, 3.5, 0.8], 13, 0.6); this.audio.play('fire', p); break; }
+      case 'ray': rayFx(this, p, vec(m.q), m, num); if (m.a) this.audio.play(String(m.a), p, 0.7); break;
+      case 'flame': { const q = vec(m.v, 1); for (let i = 0; i < 11; i++) { const s = 9 + Math.random() * 7; this.fx.glow(p.x, p.y, p.z, q.x * s + (Math.random() - 0.5) * 3.4, q.y * s + (Math.random() - 0.5) * 2.4 + 0.6, q.z * s + (Math.random() - 0.5) * 3.4, [1, 0.28 + Math.random() * 0.4, 0.06], 0.34, 0.5, 2, 0.95); } this.fx.light(p.x + q.x * 3, p.y, p.z + q.z * 3, [6, 2.4, 0.5], 9, 0.25); if (m.a) this.audio.play('fire', p, 0.7); break; }
+      case 'pop': { const s = num(m.s, 0.3, 8, 1); this.fx.ring(p.x, p.y, p.z, s, [0.4, 0.9, 1.2], 0.4); for (let i = 0; i < 14 + s * 6; i++) { const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b) * s * 0.5; this.fx.glow(p.x + Math.cos(a) * r, p.y + b * s * 0.5, p.z + Math.sin(a) * r, Math.cos(a) * 1.5, 0.8, Math.sin(a) * 1.5, [0.5, 0.9, 1], 0.14, 0.7); } this.audio.play('bubble', p); break; }
       case 'petals': for (let i = 0; i < 50; i++) { const a = Math.random() * 6.28, r = Math.random() * 4; this.fx.glow(p.x + Math.cos(a) * r, p.y + Math.random() * 0.4, p.z + Math.sin(a) * r, Math.cos(a + 1.6) * 2, 1.5 + Math.random() * 2, Math.sin(a + 1.6) * 2, i % 4 ? [1, 0.4, 0.72] : [1, 0.85, 0.4], 0.16, 1.3); } break;
       case 'orb': this.addOrb(p, num(m.s, 1, 12, 5), num(m.d, 0.1, 5, 0.4)); break; case 'decoy': this.decoyFx(m.id | 0); break; case 'zend': for (const z of this.zones ?? []) if (!z.by && (z.k === 'mine' || z.k === 'sentry') && z.p.distanceTo(p) < 0.1) z.t = z.dur; break;
       case 'mob': for (let i = 0; i < 26; i++) this.fx.glow(p.x + (Math.random() - 0.5), p.y + Math.random() * 1.8, p.z + (Math.random() - 0.5), 0, 1 + Math.random(), 0, [0.35, 0.1, 0.5], 0.3, 0.9); this.audio.play(m.b ? 'thunder' : 'groan', p); break;
@@ -284,7 +287,7 @@ export class Game {
     const S = a.size, at = (y) => w.get(Math.floor(p.x), Math.floor(y), Math.floor(p.z)), feet = at(p.y + 0.1), mid = at(p.y + 0.9), wet = feet === B.water || mid === B.water, lava = feet === B.lava || mid === B.lava; a.jetting = this.jetOn(a, i, wet || lava, dt); a.sneak = i.sneak && !a.fly && !wet && !a.jetting; a.h = (a.sneak ? 1.5 : 1.8) * S;
     if (!a.sneak && !a.mob && !w.free(p.x, p.y + 0.02, p.z, 0.29, 1.75) && w.free(p.x, p.y + 0.02, p.z, 0.29, 1.45)) { a.sneak = true; a.h = 1.5; }
     a.climb = BLOCKS[feet]?.climb || BLOCKS[mid]?.climb || (a.hitWall && (i.x || i.z) && !a.fly && (a.E.spider > 0 || (a.mob && MOBS[a.mob].climb))); a.swim = (wet || lava) && mid !== 0 && !a.ground; if (wet && !a.wasWet && v.y < -4) { this.audio.play('splash', p); this.fx.sparks(p.x, p.y + 0.5, p.z, [0.3, 0.5, 0.7], 20, 4, 0.12); } a.wasWet = wet;
-    let sp = (a.sneak ? 1.9 : i.sprint ? 6.7 : 4.7) * a.speed; if (wet || lava) sp *= lava ? 0.4 : 0.72; if (a.fly) sp = i.sprint ? 22 : 11; if (a.stun > 0) sp = 0;
+    let sp = (a.sneak ? 1.9 : i.sprint ? 6.7 : 4.7) * a.speed; if (wet || lava) sp *= lava ? 0.4 : 0.72; if (a.spinT > this.now - 0.25) sp *= 0.55; if (a.fly) sp = i.sprint ? 22 : 11; if (a.stun > 0) sp = 0;
     const gs = BLOCKS[at(p.y - 0.3)], ac = (a.fly ? 9 : a.ground ? (gs?.slip ? 2.2 : 13) : wet ? 5 : 2.6) * (a.kbT > 0 ? 0.25 : 1), l = Math.hypot(i.x, i.z) || 1, k = 1 - Math.exp(-ac * dt), wx = l > 0.01 ? (i.x / Math.max(1, l)) * sp : 0, wz = l > 0.01 ? (i.z / Math.max(1, l)) * sp : 0;
     if (!a.jetting && (a.ground || a.fly || wet || i.x || i.z)) { const fast = !a.ground && Math.hypot(v.x, v.z) > sp * 1.15 ? 0.25 : 1; v.x += (wx - v.x) * k * fast; v.z += (wz - v.z) * k * fast; } a.kbT = Math.max(0, (a.kbT ?? 0) - dt);
     if (a.fly) v.y += ((i.jump ? 10 : i.sneak ? -10 : 0) - v.y) * k; else if (a.climb) { v.y = i.jump || a.hitWall ? 4 : i.sneak ? -3.4 : Math.max(v.y - 20 * dt, -1.2); } else if (wet || lava) { v.y += (i.jump ? 15 : i.sneak ? -12 : -4) * dt; v.y *= Math.exp(-2.6 * dt); if (i.jump && a.hitWall) v.y = 6; } else v.y -= 27 * dt;
@@ -339,4 +342,4 @@ export class Game {
   actorsNear(p, r, not) { const o = []; for (const a of this.actors.values()) if (a !== not && !a.dead) { const d = a.center.distanceTo(p); if (d < r) o.push([a, d]); } return o.sort((x, y) => x[1] - y[1]); }
   sees(a, b) { const e = a.eye, c = b.center, d = c.sub(e), l = d.length(); return !this.world.raycast(e, d.divideScalar(l || 1), l - 0.4); }
 }
-for (const m of [combat, arsenal, enchants, monsters, bots, player]) Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(m));
+for (const m of [combat, arsenal, weapons, enchants, monsters, bots, player]) Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(m));

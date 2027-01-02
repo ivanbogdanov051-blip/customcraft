@@ -21,7 +21,7 @@ export const bots = {
   },
   /** Put on the best things in the bag. */
   botEquip(a) {
-    const q = a.ai, best = (f) => q.bag.reduce((b, i) => (i && f(ITEMS[i.id]) && power(i) > power(b) ? i : b), null); q.weapons = [best((d) => d.k === 'melee' || d.tool === 'axe'), best((d) => d.k === 'ranged' && !d.grab)];
+    const q = a.ai, best = (f) => q.bag.reduce((b, i) => (i && f(ITEMS[i.id]) && power(i) > power(b) ? i : b), null); q.weapons = [best((d) => d.k === 'melee' || d.tool === 'axe'), best((d) => d.k === 'ranged' && !d.grab && !d.near)];
     for (const i of [...q.bag]) { const d = ITEMS[i.id]; if (d.k === 'armour' && tough(i) > tough(q.armour[d.slot])) { q.bag.splice(q.bag.indexOf(i), 1); if (q.armour[d.slot]) q.bag.push(q.armour[d.slot]); q.armour[d.slot] = i; } }
     a.setArmour([...q.armour]); a.setHeld(q.weapons[0]); this.sendGear(a);
   },
@@ -44,8 +44,8 @@ export const bots = {
       const ranged = rw && d > s0.reach + 2.5 && sees, dir = c.clone().sub(a.center); dir.y = 0; dir.normalize(); const side = V(-dir.z, 0, dir.x).multiplyScalar(q.strafe * (d < 5 ? 0.6 : 0.45));
       if (low && q.eat <= 0 && !q.food && R() < dt * 2 && this.botEat(a, q) && sees && q.wall <= 0 && q.skill > 0.5) { q.wall = 9; this.botWall(a, dir); } const flee = q.food > 0 || (low && a.persona.brave < 0.5);
       if (q.lapse > 0) { goal = p.clone().add(V(Math.cos(q.drift) * 4, 0, Math.sin(q.drift) * 4)); input.sprint = false; } else if (flee) { goal = p.clone().addScaledVector(dir, -7).add(side); input.sprint = true; } else if (ranged && d < 20) { goal = p.clone().addScaledVector(dir, d > 12 ? 3 : 0.4).addScaledVector(side, 4); input.sprint = false; } else if (d > s0.reach * 0.75) goal = c.clone().add(side); else { goal = p.clone().addScaledVector(side, 3).addScaledVector(dir, d < 1.4 || q.back ? -1.5 : 0.1); input.sprint = false; }
-      if (!flee && q.lapse <= 0) { this.botWield(a, ranged ? 1 : 0); const it = a.held, s = stat(it); if (ranged && s.proj) { const tt = d / (s.speed || 40); look.addScaledVector(t.vel, tt * (0.25 + q.skill * 0.65)); look.y += 0.5 * ({ arrow: 16, rocket: 1, fire: 3, ice: 2, flop: 7, quarrel: 5, rang: 0, venom: 6, petal: 1 }[s.proj] ?? 5) * tt * tt; }
-        const e = look.clone().sub(a.eye), er = Math.abs(ang(Math.atan2(-e.x, -e.z) - a.yaw)); if (q.atk <= 0 && q.react <= 0 && sees && er < 0.5) { if (ranged) { const sp = clumsy * 0.12 + 0.02, D = a.dir.add(V(rnd(sp), rnd(sp * 0.7), rnd(sp))).normalize(); q.atk = this.shoot(a, it, 0.5 + R() * 0.5, D) * (2.8 - q.skill * 1.2) + (s.draw ?? 0) + 0.2 + R() * 0.9; } else if (d < s.reach + 0.4 + clumsy * R()) q.atk = this.melee(a, it) * (2.5 - q.skill * 1.2) + R() * 0.45; }
+      if (!flee && q.lapse <= 0) { this.botWield(a, ranged ? 1 : 0); const it = a.held, s = stat(it); if (ranged && s.proj) { const tt = d / (s.speed || 40); look.addScaledVector(t.vel, tt * (0.25 + q.skill * 0.65)); look.y += 0.5 * ({ arrow: 16, rocket: 1, fire: 3, ice: 2, flop: 7, quarrel: 5, rang: 0, venom: 6, petal: 1, bubble: -1.5, yo: 0 }[s.proj] ?? 5) * tt * tt; }
+        const e = look.clone().sub(a.eye), er = Math.abs(ang(Math.atan2(-e.x, -e.z) - a.yaw)); if (q.atk <= 0 && q.react <= 0 && sees && er < 0.5) { if (ranged) { const sp = clumsy * 0.12 + 0.02, D = a.dir.add(V(rnd(sp), rnd(sp * 0.7), rnd(sp))).normalize(); q.atk = (s.stream ? this.burst(a, it, s, D) : this.shoot(a, it, 0.5 + R() * 0.5, D)) * (2.8 - q.skill * 1.2) + (s.draw ?? 0) + 0.2 + R() * 0.9; } else if (d < s.reach + 0.4 + clumsy * R()) q.atk = this.melee(a, it) * (2.5 - q.skill * 1.2) + R() * 0.45; }
         { const lb = ench(it, 'leapback'); if (lb && d < 3 && (low || q.back) && R() < dt * 2) this.leapBack(a, lb); if (low && d < 5 && sees && ench(it, 'shatter') && R() < dt * 0.5) { this.shatter(a, it); return; } }
         if (q.ab <= 0 && sees && d < 11 && er < 0.5) { q.ab = 8 + R() * 12; if (R() < q.skill + 0.15 && abilityOf(it)) this.ability(a, it, a.dir); else if (d > 6 && R() < 0.5) { const g = this.botHas(q, (i) => i.id === 'grenade' || (i.bomb && i.id !== 'boingbomb')); if (g) { const G = ITEMS[g.id]; this.botUse(q, g); this.swing(a, 'punch', 0.3, false); this.fire(a, G.proj, a.eye.addScaledVector(a.dir, 0.5), a.dir.multiplyScalar(G.speed * (0.7 + R() * 0.4)).add(V(0, 3, 0)), { aoe: G.aoe, dmg: G.dmg, c: '#ffffff' }); } } } }
     } else {
@@ -77,7 +77,7 @@ export const bots = {
     if (best !== old && best) q.react = (1 - q.skill) * 0.9 + 0.2 + R() * 0.3; q.target = best; q.sees = best ? this.sees(a, best) : false; if (best) { q.goal = null; if (q.sees) q.seen = this.now; else if (this.now - (q.seen ?? 0) > 2.5 + q.skill * 3 && q.angry <= 0) q.target = null; } else if (a.hp < a.maxHp * 0.6 && q.eat <= 0 && !q.food && R() < 0.3) this.botEat(a, q);
     if (!best && R() < 0.004) { const s = LINES[(R() * LINES.length) | 0]; this.ui.chat(a.name, s); this.tell({ t: 'chat', id: a.id, s }); }
   },
-  botWants(q, i) { const d = ITEMS[i.id]; if (d.k === 'armour') return tough(i) > tough(q.armour[d.slot]); if (d.k === 'melee' || d.tool === 'axe') return power(i) > power(q.weapons[0]); if (d.k === 'ranged' && !d.grab) return power(i) > power(q.weapons[1]); return i.r > 1; },
+  botWants(q, i) { const d = ITEMS[i.id]; if (d.k === 'armour') return tough(i) > tough(q.armour[d.slot]); if (d.k === 'melee' || d.tool === 'axe') return power(i) > power(q.weapons[0]); if (d.k === 'ranged' && !d.grab && !d.near) return power(i) > power(q.weapons[1]); return i.r > 1; },
   botGoal(a, q) {
     const p = a.pos, w = this.world; q.goalT = 7 + R() * 5; q.goal = null; let bd = 15;
     for (const d of this.drops.values()) { const l = d.pos.distanceTo(p); if (l < bd && rated(d.item.id) && this.botWants(q, d.item)) { bd = l; q.goal = d.pos.clone(); } } if (q.goal) return;

@@ -34,7 +34,7 @@ uniform vec4 uPL[${NPL}]; uniform vec3 uPLc[${NPL}]; uniform float uLift;
 vec3 ambient(vec3 n, vec3 wp, float sky, float blk, float ao){
   float s=sky*(.4+.6*sky);
   vec3 a=uAmb*(.82+.18*n.y+.05*abs(n.z))*s+uSunCol*.05*s*(.55-.45*n.y);
-  a+=vec3(1.,.56,.25)*pow(blk,1.9)*2.5*uFlick+vec3(1.,1.,1.1)*uLift*(.85+.15*n.y);
+  a+=vec3(1.,.56,.25)*pow(max(blk,0.),1.9)*2.5*uFlick+vec3(1.,1.,1.1)*uLift*(.85+.15*n.y);
   a*=ao;
   for(int i=0;i<${NPL};i++){ vec3 l=uPL[i].xyz-wp; float q=dot(l,l)/(uPL[i].w*uPL[i].w); if(q<1.){ q=1.-q; a+=uPLc[i]*q*q*(.35+.65*max(dot(n,normalize(l)),0.)); } }
   return a;
@@ -82,7 +82,7 @@ export function patch(mat, kind, extra = {}) {
         float sm=smoothstep(.15,.55,SK)*mix(.7,1.,AOv); reflectedLight.directDiffuse*=sm; reflectedLight.directSpecular*=sm;
         ${kind === 'cut' ? 'reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*.09*sm*pow(max(dot(wv,uSun),0.),3.);' : ''}
         reflectedLight.indirectDiffuse+=ambient(wn,vWP,SK,BK,AOv)*diffuseColor.rgb;
-        float gl=1.-material.roughness; if(gl>.35){ float fr=.05+.95*pow(1.-max(dot(-wv,wn),0.),5.); vec3 rd=reflect(wv,wn); reflectedLight.indirectSpecular+=(skyBase(rd)*SK*SK+ambient(rd,vWP,0.,BK,1.)*.3)*fr*gl*gl; }`)
+        float gl=1.-material.roughness; if(gl>.35){ float fr=.05+.95*pow(1.-clamp(dot(-wv,wn),0.,1.),5.); vec3 rd=reflect(wv,wn); reflectedLight.indirectSpecular+=(skyBase(rd)*SK*SK+ambient(rd,vWP,0.,BK,1.)*.3)*fr*gl*gl; }`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb=applyFog(gl_FragColor.rgb,vWP);');
     if (chunk) s.fragmentShader = s.fragmentShader
       .replace('#include <map_fragment>', `vec4 tx=texture(uAlb,vec3(vTx.xy,floor(vTx.z+.5))), nx=texture(uNrm,vec3(vTx.xy,floor(vTx.z+.5)));
@@ -92,7 +92,7 @@ export function patch(mat, kind, extra = {}) {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=tx.rgb*tx.rgb*nx.a*3.2;');
     else s.fragmentShader = s.fragmentShader
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance+=diffuseColor.rgb*vGlow*2.4;
-        { float g=pow(.5+.5*sin((vWP.x+vWP.y*1.6+vWP.z)*9.-uTime*4.),6.); totalEmissiveRadiance+=uGlowC*(.05+g*.55); }
+        { float g=pow(.501+.499*sin((vWP.x+vWP.y*1.6+vWP.z)*9.-uTime*4.),6.); totalEmissiveRadiance+=uGlowC*(.05+g*.55); }
         diffuseColor.rgb=mix(diffuseColor.rgb,uTintC.rgb,uTintC.a); totalEmissiveRadiance+=uTintC.rgb*uTintC.a*.35;`);
   };
   mat.customProgramCacheKey = () => 'cc-' + kind + (mat.skinning ?? '');
@@ -125,7 +125,7 @@ export function chunkMaterials(tex) {
         float att=1./(1.+fd*.03); vec3 n=normalize(vec3(-g.x*.17*att,1.,-g.y*.17*att)); if(!gl_FrontFacing) n=-n;
         vec2 ruv=clamp(suv+n.xz*.06*att,.002,.998); vec4 sc=texture2D(uScene,ruv); if(sc.a<fd) { ruv=suv; sc=texture2D(uScene,suv); }
         float th=max(sc.a-fd,0.); if(uUnder>.5) th=0.;
-        float light=vD.x*vD.x; vec3 lum=uAmb*light+uSunCol*.22*light*max(uSun.y,0.)+vec3(1.,.56,.25)*pow(vD.y,2.3);
+        float light=vD.x*vD.x; vec3 lum=uAmb*light+uSunCol*.22*light*max(uSun.y,0.)+vec3(1.,.56,.25)*pow(max(vD.y,0.),2.3);
         vec3 deep=mix(uHaze.rgb*.12,vec3(.012,.11,.15),1.-uHaze.a)*lum*1.5;
         vec3 refr=mix(deep,sc.rgb,exp(-th*vec3(.42,.16,.13)));
         float fr=.03+.97*pow(1.-clamp(abs(dot(wv,n)),0.,1.),5.); vec3 rd=reflect(wv,n); rd.y=abs(rd.y)+.01;
@@ -206,10 +206,12 @@ export class Renderer {
   }
 
   makePost() {
+    // one invalid pixel would be smeared over the whole screen by the bloom, so drop them by their bit pattern (compilers remove isnan)
+    const SAFE = `vec3 safe(vec3 c){ uvec3 b=floatBitsToUint(c)&0x7fffffffu; return min(vec3(b.r>0x7f800000u?0.:c.r,b.g>0x7f800000u?0.:c.g,b.b>0x7f800000u?0.:c.b),vec3(1e3)); }`;
     const mk = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: 'varying vec2 vUv;' + fs, depthTest: false, depthWrite: false });
     const T = () => ({ value: null });
     this.mCopy = mk(`uniform sampler2D t,d; uniform vec2 nf; void main(){ float z=texture2D(d,vUv).r; float l=nf.x*nf.y/(nf.y-z*(nf.y-nf.x)); gl_FragColor=vec4(min(texture2D(t,vUv).rgb,vec3(60.)),z>=.99999?9999.:l); }`, { t: T(), d: T(), nf: { value: new THREE.Vector2(0.08, 700) } });
-    this.mDown = mk(`uniform sampler2D t; uniform vec2 px; uniform float first; vec3 s(vec2 o){ vec3 c=texture2D(t,vUv+o*px).rgb; if(first>.5){ float l=max(c.r,max(c.g,c.b)); c=min(c,vec3(24.)); c*=smoothstep(1.1,2.6,l)/(1.+l*.08); } return c; }
+    this.mDown = mk(`uniform sampler2D t; uniform vec2 px; uniform float first; ${SAFE} vec3 s(vec2 o){ vec3 c=safe(texture2D(t,vUv+o*px).rgb); if(first>.5){ float l=max(c.r,max(c.g,c.b)); c=min(c,vec3(24.)); c*=smoothstep(1.1,2.6,l)/(1.+l*.08); } return c; }
       void main(){ vec3 c=s(vec2(0))*.25+(s(vec2(1,1))+s(vec2(-1,1))+s(vec2(1,-1))+s(vec2(-1,-1)))*.125+(s(vec2(2,0))+s(vec2(-2,0))+s(vec2(0,2))+s(vec2(0,-2)))*.0625; gl_FragColor=vec4(c,1.); }`, { t: T(), px: { value: new THREE.Vector2() }, first: { value: 0 } });
     this.mUp = mk(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c=vec3(0.); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) c+=texture2D(t,vUv+vec2(x,y)*px).rgb*float((2-abs(x))*(2-abs(y))); gl_FragColor=vec4(c/16.*.82,1.); }`, { t: T(), px: { value: new THREE.Vector2() } });
     this.mUp.blending = THREE.AdditiveBlending; this.mUp.transparent = true;
@@ -217,7 +219,8 @@ export class Renderer {
     this.mFinal = mk(/* glsl */`uniform sampler2D t,b,ry; uniform vec2 px; uniform float bloom,rays,expo,hurt,flash,low,chroma,frost,sharp,uTime,under; uniform vec3 rc;
       vec3 aces(vec3 x){ float m=max(x.r,max(x.g,x.b)); return x*((1.-exp(-m*1.25))/max(m,1e-4)); } // soft shoulder that keeps colours vivid
       vec3 ad;
-      vec3 T(vec2 u){ vec3 c=texture2D(t,u).rgb; if(chroma>.001){ vec2 o=(u-.5)*chroma*.03; c.r=texture2D(t,u+o).r; c.b=texture2D(t,u-o).b; } c=aces((c+ad)*expo); return pow(c,vec3(1./2.2)); }
+      ${SAFE}
+      vec3 T(vec2 u){ vec3 c=safe(texture2D(t,u).rgb); if(chroma>.001){ vec2 o=(u-.5)*chroma*.03; c.r=texture2D(t,u+o).r; c.b=texture2D(t,u-o).b; } c=aces((c+ad)*expo); return pow(c,vec3(1./2.2)); }
       float L(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
       void main(){ vec2 u=vUv; if(under>.5) u+=vec2(sin(u.y*18.+uTime*2.),cos(u.x*16.+uTime*1.7))*.003; u=clamp(u,0.,1.);
         ad=texture2D(b,u).rgb*bloom+texture2D(ry,u).r*rc*rays;

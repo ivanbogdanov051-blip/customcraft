@@ -72,7 +72,7 @@ export const arsenal = {
       case 'overload': for (const k of ['power', 'speed']) a.buffs[k] = Math.max(a.buffs[k] ?? 0, 7); ring(3, [1, 0.3, 0.2], 'horn'); this.fxAll({ k: 'flare', p: a.pos.toArray() }); break;
       case 'bubble': a.protect = Math.max(a.protect, 2.5 + R * 0.15); ring(2.2, [0.4, 0.9, 1], 'pad'); ring(1.4, [0.4, 0.9, 1]); break;
       case 'rewind': { const h = a.hist?.[0]; if (!h) return false; const hp = Math.max(a.hp, Math.min(a.maxHp, h.hp)); this.warp(a, h.p); a.hp = hp; a.burn = a.venom = a.slow = 0; a.hist = []; ring(2.5, [0.7, 0.5, 1], 'ench'); break; }
-      default: return false;
+      default: return this.ability3(a, it, aim, id, s, pw, R, ring);
     } return true;
   },
 

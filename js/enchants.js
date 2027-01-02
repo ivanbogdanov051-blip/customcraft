@@ -101,7 +101,7 @@ export const enchants = {
     const { p, by } = z, m = z.k === 'mine', c = m ? [1, 0.15, 0.1] : [0.3, 0.85, 1], on = m ? Math.sin(z.t * 9) > 0.2 : true; if (on) this.fx.glow(p.x, p.y, p.z, 0, 0, 0, c, m ? 0.28 : 0.42, 0.07); if (!m && Math.random() < dt * 20) this.fx.glow(p.x + rnd(0.3), p.y + rnd(0.3), p.z + rnd(0.3), 0, 0.6, 0, c, 0.1, 0.4);
     if (!by || (z.n -= dt) > 0) return; const end = () => { z.t = z.dur; this.tell({ t: 'fx', k: 'zend', p: p.toArray().map((v) => +v.toFixed(2)) }); };
     if (m) { z.n = 0.12; if (z.t > 0.5 && this.actorsNear(p, 2.3, by).length) { end(); this.explode(p.clone().add(V(0, 0.3, 0)), 2.8, z.dmg, by, { w: z.it.id, soft: 1, self: false }); } }
-    else { z.n = 0.2; const t = this.actorsNear(p, 17, by).find(([b]) => this.clear(p, b.center)); if (!t) return; z.n = 0.5; const d = t[0].center.add(V(0, 0.15, 0)).sub(p).normalize(); this.fire(by, 'ice', p.clone().addScaledVector(d, 0.4), d.multiplyScalar(48), { it: z.it, dmg: z.dmg, kb: 1.5, c: RAR[z.it.r].c, np: 1 }); if (--z.left <= 0) end(); }
+    else { z.n = 0.2; const t = this.actorsNear(p, 17, by).find(([b]) => this.clear(p, b.center)); if (!t) return; z.n = z.fast ?? 0.5; const d = t[0].center.add(V(0, 0.15, 0)).sub(p).normalize(); this.fire(by, 'ice', p.clone().addScaledVector(d, 0.4), d.multiplyScalar(48), { it: z.it, dmg: z.dmg, kb: 1.5, c: RAR[z.it.r].c, np: 1 }); if (--z.left <= 0) end(); }
   },
 
   // ---- armour ----
