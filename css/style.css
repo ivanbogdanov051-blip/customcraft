@@ -121,3 +121,5 @@ body{overscroll-behavior:none;-webkit-touch-callout:none;-webkit-tap-highlight-c
 .ihead{display:flex;align-items:center;gap:12px}.ihead h2{flex:1}.ihead button{padding:6px 14px;background:var(--gold);color:#221500}.bank{color:var(--gold);font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
 .sell{margin-top:0}.sell:hover{border-color:var(--grass);background:#2c4a1c}.rec .go{min-width:64px}
 @media (orientation:landscape){.touch #worn{left:calc(var(--l) + 142px);top:58px;width:190px;display:flex;flex-wrap:wrap}}
+.panel.tele{width:min(540px,94vw)}.tele .spot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;background:#0006;border:2px solid #2c3340}.tele .spot.set{border-color:#a8623a}.tele .spot>div{flex:1 1 150px;display:grid}.tele .spot small{color:#aab3c2}
+#place small{display:block;font-size:.5em;opacity:.8}

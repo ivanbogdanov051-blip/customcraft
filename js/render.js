@@ -10,13 +10,13 @@ export const U = {
   uTime: { value: 0 }, uSun: { value: C(0, 1, 0) }, uTrueSun: { value: C(0, 1, 0) }, uSunCol: { value: C(1, 1, 1) }, uTop: { value: C(0.2, 0.4, 0.8) }, uHor: { value: C(0.7, 0.8, 0.9) },
   uGlow: { value: C(1, 0.8, 0.5) }, uAmb: { value: C(0.5, 0.6, 0.8) }, uNight: { value: 0 }, uFar: { value: 120 }, uCave: { value: 0 }, uFlick: { value: 1 }, uFeet: { value: C(0, 0, 0) },
   uHaze: { value: new THREE.Vector4(0.6, 0.7, 0.8, 0) }, uPL: { value: Array.from({ length: NPL }, () => new THREE.Vector4(0, 0, 0, 1)) }, uPLc: { value: Array.from({ length: NPL }, () => C(0, 0, 0)) },
-  uAlb: { value: null }, uNrm: { value: null }, uUnder: { value: 0 }, uLift: { value: 0.11 }, uCamP: { value: C(0, 0, 0) },
+  uAlb: { value: null }, uNrm: { value: null }, uUnder: { value: 0 }, uDim: { value: 0 }, uFill: { value: C(0, 0, 0) }, uLift: { value: 0.11 }, uCamP: { value: C(0, 0, 0) },
 };
 
 const GLSL_SKY = /* glsl */`
-uniform float uTime, uNight, uFar, uCave, uFlick, uUnder; uniform vec3 uSun, uTrueSun, uSunCol, uTop, uHor, uGlow, uAmb, uCamP; uniform vec4 uHaze;
+uniform float uTime, uNight, uFar, uCave, uFlick, uUnder, uDim; uniform vec3 uSun, uTrueSun, uSunCol, uTop, uHor, uGlow, uAmb, uCamP; uniform vec4 uHaze;
 vec3 skyBase(vec3 d){
-  float y=max(d.y,0.); vec3 c=mix(uHor,uTop,1.-exp(-y*2.6));
+  if(uDim<-.5) return uHor; float y=uDim>.5?abs(d.y):max(d.y,0.); vec3 c=mix(uHor,uTop,1.-exp(-y*2.6));
   float s=max(dot(d,uTrueSun),0.);
   c+=uGlow*(pow(s,5.)*.22*(1.-y*.6)+pow(s,48.)*.4);
   return mix(c, uHaze.rgb*(.25+dot(uHor,vec3(.33))), uHaze.a*(1.-.5*y));
@@ -30,11 +30,11 @@ vec3 applyFog(vec3 col, vec3 wp){
   return mix(col, skyBase(normalize(vec3(dir.x,max(dir.y,.015),dir.z)))*mix(1.,.015,uCave), f);
 }`;
 const GLSL_LIGHT = /* glsl */`
-uniform vec4 uPL[${NPL}]; uniform vec3 uPLc[${NPL}]; uniform float uLift;
+uniform vec4 uPL[${NPL}]; uniform vec3 uPLc[${NPL}]; uniform float uLift; uniform vec3 uFill;
 vec3 ambient(vec3 n, vec3 wp, float sky, float blk, float ao){
   float s=sky*(.4+.6*sky);
   vec3 a=uAmb*(.82+.18*n.y+.05*abs(n.z))*s+uSunCol*.05*s*(.55-.45*n.y);
-  a+=vec3(1.,.56,.25)*pow(max(blk,0.),1.9)*2.5*uFlick+vec3(1.,1.,1.1)*uLift*(.85+.15*n.y);
+  a+=vec3(1.,.56,.25)*pow(max(blk,0.),1.9)*2.5*uFlick+(vec3(1.,1.,1.1)*uLift+uFill*(.94+.12*n.x))*(.85+.15*n.y);
   a*=ao;
   for(int i=0;i<${NPL};i++){ vec3 l=uPL[i].xyz-wp; float q=dot(l,l)/(uPL[i].w*uPL[i].w); if(q<1.){ q=1.-q; a+=uPLc[i]*q*q*(.35+.65*max(dot(n,normalize(l)),0.)); } }
   return a;
@@ -43,7 +43,7 @@ const GLSL_NOISE = /* glsl */`
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
 float cfbm(vec2 p,int o){ float a=.5,s=0.; for(int i=0;i<o;i++){ s+=a*vn(p); p=p*2.07+vec2(3.1,1.7); a*=.5; } return s; }
-vec4 clouds(vec3 d,int o){ if(d.y<.015) return vec4(0.);
+vec4 clouds(vec3 d,int o){ if(d.y<.015||abs(uDim)>.5) return vec4(0.);
   vec2 p=d.xz/(d.y+.12)*1.25+uCamP.xz*.0016+uTime*.006; float n=cfbm(p,o), c=smoothstep(.47,.78,n); if(c<=0.) return vec4(0.);
   float n2=cfbm(p+uSun.xz*.16,o); float lit=clamp(.62+(n-n2)*3.2,0.,1.);
   vec3 col=mix(uAmb*.62+uHor*.18,uSunCol*.42+uAmb*.55+uGlow*.25*pow(max(dot(d,uTrueSun),0.),8.),lit);
@@ -67,7 +67,7 @@ export function patch(mat, kind, extra = {}) {
     Object.assign(s.uniforms, U, extra);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWP;uniform float uTime;uniform vec3 uFeet;${chunk ? FACE + SWAY + 'attribute vec4 aData,aTex,aCol;varying vec4 vDat;varying vec3 vTx;varying vec3 vTint;varying float vFace;' : 'attribute float aGlow;varying float vGlow;'}`)
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
+      .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvWP=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;\n#else\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif');
     if (chunk) s.vertexShader = s.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=NRM[int(aData.w+.5)];')
       .replace('#include <begin_vertex>', `vec3 transformed=sway(position,(modelMatrix*vec4(position,1.)).xyz,aTex.w);
@@ -191,14 +191,19 @@ export class Renderer {
       uniforms: U, side: THREE.BackSide, depthWrite: false, depthTest: false,
       vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); gl_Position.z=gl_Position.w*.99999; }',
       fragmentShader: /* glsl */`varying vec3 vD; ${GLSL_SKY}${GLSL_NOISE}
-        void main(){ vec3 d=normalize(vD); vec3 c=skyBase(d); float s=dot(d,uTrueSun), up=smoothstep(-.02,.1,d.y);
-          if(uNight>.01&&d.y>0.){ vec3 q=floor(d*190.); float r=fract(sin(dot(q,vec3(12.98,78.23,37.72)))*43758.5); float tw=.6+.4*sin(uTime*2.+r*90.); c+=step(.9965,r)*tw*uNight*up*vec3(.9,.95,1.2)*(.5+r*.6);
+        vec3 band2(vec3 d){ float n=cfbm(d.xy*3.+d.z*2.,4); return (vec3(.16,.03,.2)*smoothstep(.45,.85,n)+vec3(.02,.07,.16)*smoothstep(.4,.8,cfbm(d.zx*2.6+4.,4)))*.55; }
+        vec3 planet(vec3 c, vec3 d, vec3 P, float r, vec3 sea, vec3 land, vec3 top, vec3 air){
+          float q=dot(d,P), a=acos(clamp(q,-1.,1.)); if(q<0.) return c; float k=a/r; vec3 sd=normalize(uTrueSun+vec3(0.,0.,.4)); if(k>1.) return c+air*exp(-(k-1.)*9.)*.35*clamp(dot(normalize(d-P*q),sd)*.6+.55,0.,1.);
+          vec3 n=normalize((d-P*q)/max(sin(a),1e-4)*k-P*sqrt(max(1.-k*k,0.))); float h=cfbm(n.xy*3.4+n.z*2.+uTime*.002,5), cl=smoothstep(.5,.72,cfbm(n.zx*4.6+uTime*.004,4)); vec3 m=mix(sea,land,smoothstep(.44,.5,h)); m=mix(m,top,cl*.75); float l=clamp(dot(n,sd)*1.1+.18,0.,1.); return m*(.03+l*1.15)+air*pow(k,6.)*.5*l+air*.02; }
+        void main(){ vec3 d=normalize(vD); vec3 c=skyBase(d); float s=dot(d,uTrueSun), up=uDim>.5?1.:smoothstep(-.02,.1,d.y); if(uDim<-.5){ gl_FragColor=vec4(uUnder>1.5?vec3(1.,.22,.02):c,1.); return; }
+          if(uNight>.01&&(d.y>0.||uDim>.5)){ vec3 q=floor(d*190.); float r=fract(sin(dot(q,vec3(12.98,78.23,37.72)))*43758.5); float tw=.6+.4*sin(uTime*2.+r*90.); c+=step(.9965,r)*tw*uNight*up*vec3(.9,.95,1.2)*(.5+r*.6);
             float band=pow(max(1.-abs(d.x*.6+d.y*.3-d.z*.7),0.),5.); c+=band*cfbm(d.xz*5.+d.y*3.,5)*vec3(.045,.05,.1)*uNight*up;
-            float au=cfbm(vec2(d.x*3.+uTime*.03,d.z*1.2),4); float cur=smoothstep(.06,0.,abs(au-.45))*smoothstep(.12,.35,d.y)*smoothstep(.95,.4,d.y); c+=cur*mix(vec3(.05,.6,.3),vec3(.35,.1,.6),d.y)*uNight*.5; }
+            float au=cfbm(vec2(d.x*3.+uTime*.03,d.z*1.2),4); float cur=smoothstep(.06,0.,abs(au-.45))*smoothstep(.12,.35,d.y)*smoothstep(.95,.4,d.y)*step(uDim,.5); c+=cur*mix(vec3(.05,.6,.3),vec3(.35,.1,.6),d.y)*uNight*.5; }
           c+=uGlow*smoothstep(.9992,.9996,s)*26.*up+uGlow*pow(max(s,0.),900.)*3.*up;
           float mo=dot(d,-uTrueSun); if(mo>.9985){ vec2 q=d.xz*160.; c=mix(c,vec3(.85,.9,1.)*(.55+.45*vn(q)),smoothstep(.9985,.9988,mo)*up*max(uNight,.15)); } c+=vec3(.25,.3,.45)*pow(max(mo,0.),240.)*.5*uNight;
+          if(uDim>.5){ c+=band2(d); c=planet(c,d,normalize(vec3(.35,-.78,-.5)),.52,vec3(.05,.2,.55),vec3(.12,.36,.12),vec3(.9),vec3(.2,.5,1.)); c=planet(c,d,normalize(vec3(-.75,.38,.55)),.13,vec3(.5,.24,.1),vec3(.75,.5,.28),vec3(.95,.8,.55),vec3(.9,.5,.25)); c=planet(c,d,normalize(vec3(.6,.55,-.58)),.06,vec3(.3,.1,.4),vec3(.55,.3,.7),vec3(.8,.7,.9),vec3(.6,.3,.9)); }
           vec4 cl=clouds(d,5); c=mix(c,cl.rgb,cl.a);
-          if(d.y<0.) c=mix(c,uHor*.5,clamp(-d.y*3.,0.,1.));
+          if(d.y<0.&&uDim<.5) c=mix(c,uHor*.5,clamp(-d.y*3.,0.,1.));
           c*=mix(1.,.015,uCave*step(d.y,.25)*.0+uCave*.9); if(uUnder>.5) c=uUnder>1.5?vec3(1.,.22,.02):vec3(.02,.13,.2)*(.15+uAmb);
           gl_FragColor=vec4(c,1.); }`,
     });
@@ -235,7 +240,8 @@ export class Renderer {
   pass(mat, rt, clear = true) { this.fsMesh.material = mat; this.r.setRenderTarget(rt); if (clear && rt) this.r.clear(true, false, false); this.r.render(this.fsScene, this.fsCam); }
 
   /** t: time of day 0..1 (0.25 = sunrise, 0.5 = noon). haze: [r,g,b,amount] */
-  setTime(t, haze, dt) {
+  setTime(t, haze, dt, dim = 0) {
+    U.uDim.value = dim; if (dim > 0) t = 0.36;
     const a = (t - 0.25) * Math.PI * 2, s = U.uTrueSun.value.set(Math.cos(a), Math.sin(a), 0.38).normalize(), e = s.y;
     const day = smooth(-0.08, 0.3, e), dusk = smooth(0.34, 0.02, Math.abs(e - 0.02)) * smooth(-0.25, -0.05, e), night = 1 - smooth(-0.2, 0.02, e);
     const m3 = (k, x, y, z) => { k.value.set(x, y, z); };
@@ -248,6 +254,8 @@ export class Renderer {
     U.uSun.value.copy(s); if (moon) U.uSun.value.negate();
     const K = str * (moon ? 1 : 1) * (1 - haze[3] * 0.5); U.uSunCol.value.set(lc[0] * K * 3.4, lc[1] * K * 3.4, lc[2] * K * 3.4);
     this.sun.color.setRGB(...lc); this.sun.intensity = K * 3.1; this.vmSun.color.copy(this.sun.color); this.vmSun.intensity = K * 2.4;
+    const fl = U.uFill.value; if (dim > 0) { m3(U.uTop, 0.003, 0.004, 0.012); m3(U.uHor, 0.007, 0.008, 0.022); m3(U.uGlow, 1, 0.94, 0.8); m3(U.uAmb, 0.5, 0.55, 0.72); U.uNight.value = 1; fl.set(0.04, 0.05, 0.09); }
+    else if (dim < 0) { m3(U.uGlow, 0, 0, 0); m3(U.uAmb, 0.3, 0.2, 0.2); U.uNight.value = 0; const q = U.uHor.value, g = this.hell ??= [0.2, 0.06, 0.03], e2 = 1 - Math.exp(-dt * 1.2); for (let i = 0; i < 3; i++) g[i] += (haze[i] - g[i]) * e2; q.set(...g); U.uTop.value.copy(q); const mx = Math.max(...g); fl.set(0.2 + g[0] / mx * 0.34, 0.2 + g[1] / mx * 0.3, 0.2 + g[2] / mx * 0.32); U.uHaze.value.w = 0; this.sun.intensity = 0.0001; U.uSunCol.value.set(0, 0, 0); this.vmSun.intensity = 0.8; if (this.eyes) fl.addScalar(0.3); return; } else fl.set(0, 0, 0); if (this.eyes) fl.addScalar(0.16);
     const h = U.uHaze.value, k = 1 - Math.exp(-dt * 0.8); h.x += (haze[0] - h.x) * k; h.y += (haze[1] - h.y) * k; h.z += (haze[2] - h.z) * k; h.w += (haze[3] - h.w) * k;
   }
 
@@ -256,7 +264,7 @@ export class Renderer {
     cam.updateMatrixWorld(); U.uCamP.value.setFromMatrixPosition(cam.matrixWorld);
     // snap the shadow frustum to texels so shadows do not crawl
     const sh = this.sun, sd = U.uSun.value, px = (this.opt.shadowR * 2) / this.opt.shadow;
-    if (this.frame % (this.opt.shadowSkip ?? 2) === 0 || this.frame < 5) {
+    if ((this.frame % (this.opt.shadowSkip ?? 2) === 0 && U.uDim.value >= 0) || this.frame < 5) {
       const rt = new V3().crossVectors(sd, new V3(0, 1, 0.01)).normalize(), up = new V3().crossVectors(rt, sd).normalize(), f = new V3().copy(focus);
       const a = f.dot(rt), b = f.dot(up); f.addScaledVector(rt, Math.round(a / px) * px - a).addScaledVector(up, Math.round(b / px) * px - b);
       sh.target.position.copy(f); sh.position.copy(f).addScaledVector(sd, 130); sh.updateMatrixWorld(); sh.target.updateMatrixWorld(); r.shadowMap.needsUpdate = true;
@@ -275,7 +283,7 @@ export class Renderer {
     }
     f.b.value = this.mips[0].texture; f.bloom.value = this.opt.bloom ? 0.26 : 0;
     const sp = new V3().copy(U.uTrueSun.value).multiplyScalar(400).add(cam.position).project(cam), fw = cam.getWorldDirection(new V3()).dot(U.uTrueSun.value);
-    const ray = this.opt.rays && fw > 0.1 && U.uTrueSun.value.y > -0.05 ? smooth(0.1, 0.6, fw) * (1 - U.uCave.value * 0.6) : 0;
+    const ray = this.opt.rays && U.uDim.value === 0 && fw > 0.1 && U.uTrueSun.value.y > -0.05 ? smooth(0.1, 0.6, fw) * (1 - U.uCave.value * 0.6) : 0;
     if (ray > 0) { const u = this.mRays.uniforms; u.t.value = this.rt2.texture; u.sp.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.asp.value = this.W / this.H; this.pass(this.mRays, this.rayRT); }
     f.ry.value = this.rayRT.texture; f.rays.value = ray * 0.5; f.rc.value.copy(U.uGlow.value);
     f.sharp.value = clamp(1.05 - this.opt.scale, 0.15, 0.55); f.t.value = this.rt1.texture; f.px.value.set(1 / this.W, 1 / this.H); f.expo.value = lerp(1, 1.25, Math.max(U.uCave.value, U.uNight.value * 0.6)) * (this.opt.bright ?? 1); U.uLift.value = 0.11 * (this.opt.bright ?? 1) ** 2;

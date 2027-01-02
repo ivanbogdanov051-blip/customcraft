@@ -3,6 +3,7 @@ import * as THREE from '../lib/three.module.min.js';
 import { B, BLOCKS, CH, WH, SOLID, SHP, BOXES, PICKBOX, NB, OPAQUE } from './blocks.js';
 import { Gen } from './worldgen.js';
 import { clamp } from './noise.js';
+import { EDGE, dimOf } from './biomes.js';
 
 export const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 const quadIndex = (() => {
@@ -67,7 +68,7 @@ export class World {
     if ((this.tick = (this.tick ?? 0) + 1) % 20 === 0) for (const [k, c] of this.chunks) {
       const d = Math.hypot(c.cx - pcx, c.cz - pcz);
       if (d > this.rd + 3 && !anchors.some((a) => Math.hypot(c.cx - a.x / 16, c.cz - a.z / 16) < 5)) { this.freeMeshes(c); this.chunks.delete(k); if (c.meshed) this.ready--; } else if (d > this.rd + 1.5 && c.meshed) { this.freeMeshes(c); c.meshed = false; c.dirty = true; this.ready--; }
-      if (c.meshes.deep) c.meshes.deep.visible = d <= (under ? 6 : 2.9);
+      if (c.meshes.deep) c.meshes.deep.visible = d <= (under === 2 ? 99 : under ? 6 : 2.9);
     }
   }
   tryMesh(c, post) {
@@ -79,9 +80,9 @@ export class World {
 
   chunkAt(x, z) { return this.chunks.get(ckey(x >> 4, z >> 4)); }
   loaded(x, z) { return !!this.chunkAt(Math.floor(x), Math.floor(z))?.data; }
-  get(x, y, z) { if (y < 0) return B.bedrock; if (y >= WH) return 0; const c = this.chunkAt(x, z); return c?.data ? c.data[(y << 8) | ((z & 15) << 4) | (x & 15)] : 0; }
+  get(x, y, z) { if (y < 0) return x >= EDGE ? 0 : B.bedrock; if (y >= WH) return 0; const c = this.chunkAt(x, z); return c?.data ? c.data[(y << 8) | ((z & 15) << 4) | (x & 15)] : 0; }
   solid(x, y, z) { return SOLID[this.get(x, y, z)]; }
-  light(x, y, z) { x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); if (y >= WH) return [1, 0]; const c = this.chunkAt(x, z); if (!c?.light || y < 0) return [y > 45 ? 1 : 0.1, 0]; const v = c.light[(y << 8) | ((z & 15) << 4) | (x & 15)]; return [(v >> 4) / 15, (v & 15) / 15]; }
+  light(x, y, z) { x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); if (y >= WH) return [1, 0]; const c = this.chunkAt(x, z); if (!c?.light || y < 0) { const d = dimOf(x); return [d > 0 ? 1 : d < 0 ? 0 : y > 45 ? 1 : 0.1, 0]; } const v = c.light[(y << 8) | ((z & 15) << 4) | (x & 15)]; return [(v >> 4) / 15, (v & 15) / 15]; }
   biome(x, z) { const c = this.chunkAt(Math.floor(x), Math.floor(z)); return c?.bio ? c.bio[((Math.floor(z) & 15) << 4) | (Math.floor(x) & 15)] : this.gen.column(Math.floor(x), Math.floor(z)).b; }
   top(x, z) { x = Math.floor(x); z = Math.floor(z); if (!this.loaded(x, z)) return this.gen.column(x, z).h; for (let y = WH - 1; y > 0; y--) if (SOLID[this.get(x, y, z)]) return y; return 0; }
 

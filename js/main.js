@@ -14,12 +14,15 @@ import { UI, $, el } from './ui.js';
 import { touch } from './touch.js';
 import { B, BLOCKS } from './blocks.js';
 import { strSeed, clamp, lerp } from './noise.js';
+import { BI, dimOf } from './biomes.js';
 
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('cc.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('cc.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const set = Object.assign({ q: 'auto', rd: 0, fov: 80, sens: 1, vol: 0.7, mus: 0.5, autorun: false, bob: true, bright: 1 }, store.get('set', {}));
 const pro = Object.assign({ name: 'Player' + ((Math.random() * 900 + 100) | 0), skin: null, bots: 7, diff: 1, mode: 0 }, store.get('pro', {}));
 const Q = { low: { scale: 0.62, shadow: 1024, shadowR: 38, shadowSkip: 3, bloom: true, rays: false, ssr: false, rd: 5, fx: 0.55 }, medium: { scale: 0.8, shadow: 1536, shadowR: 48, shadowSkip: 2, bloom: true, rays: true, ssr: false, rd: 6, fx: 0.8 }, high: { scale: 1, shadow: 2048, shadowR: 60, shadowSkip: 2, bloom: true, rays: true, ssr: true, rd: 8, fx: 1 }, ultra: { scale: 1, shadow: 4096, shadowR: 76, shadowSkip: 1, bloom: true, rays: true, ssr: true, rd: 11, fx: 1 } };
-const HAZE = { 12: [0.34, 0.42, 0.24, 0.32], 13: [0.5, 0.2, 0.12, 0.42], 14: [0.2, 0.5, 0.56, 0.22], 6: [0.8, 0.88, 0.98, 0.22], 7: [0.75, 0.84, 0.95, 0.16], 16: [0.8, 0.88, 0.98, 0.25], 8: [0.95, 0.78, 0.5, 0.16], 9: [0.95, 0.6, 0.36, 0.14], 10: [0.6, 0.76, 0.56, 0.14], 4: [1, 0.76, 0.84, 0.1] };
+const HAZE = { 12: [0.34, 0.42, 0.24, 0.32], 13: [0.5, 0.2, 0.12, 0.42], 14: [0.2, 0.5, 0.56, 0.22], 6: [0.8, 0.88, 0.98, 0.22], 7: [0.75, 0.84, 0.95, 0.16], 16: [0.8, 0.88, 0.98, 0.25], 8: [0.95, 0.78, 0.5, 0.16], 9: [0.95, 0.6, 0.36, 0.14], 10: [0.6, 0.76, 0.56, 0.14], 4: [1, 0.76, 0.84, 0.1],
+  [BI.AUTUMN]: [1, 0.78, 0.5, 0.12], [BI.LAVENDER]: [0.82, 0.76, 1, 0.12], [BI.CRYSTAL]: [0.6, 0.9, 1, 0.14], [BI.SALT]: [1, 0.96, 0.9, 0.16], [BI.HAUNTED]: [0.34, 0.32, 0.46, 0.5], [BI.REDWOOD]: [0.66, 0.8, 0.66, 0.16], [BI.WASTE]: [0.78, 0.66, 0.42, 0.32],
+  [BI.EMBER]: [0.24, 0.06, 0.02], [BI.SOUL]: [0.03, 0.1, 0.13], [BI.CRIMSON]: [0.2, 0.02, 0.05], [BI.SPIRES]: [0.1, 0.09, 0.12], [BI.BONE]: [0.17, 0.13, 0.09] };
 
 let R, tex, mats, fx, audio, ui, game = null, menu = null, skin, busy = false, rd = 5, autoScale = 1;
 const nextFrame = () => new Promise((r) => (document.hidden ? setTimeout(r, 0) : requestAnimationFrame(r)));
@@ -44,7 +47,7 @@ function openMenu() { const w = new World(R.scene, mats, 42); menu = { world: w,
 function closeMenu() { menu.ch.dispose(); menu.world.dispose(); menu = null; $('menu').hidden = $('wardrobe').hidden = true; }
 function menuFrame(dt) {
   const m = menu, w = !$('wardrobe').hidden, c = R.cam; m.t += dt; const a = m.a, d = w ? 3.1 : 4.6; a.yaw = PIy(m.yaw); m.ch.bodyYaw = a.yaw; if (!w && (m.em -= dt) < 0) { m.em = 6 + Math.random() * 5; m.ch.playEmote(['Wave', 'Dance', 'Dab', 'Cheer', 'Floss', 'Backflip', 'Salute'][(Math.random() * 7) | 0]); } if (m.ch.emote && m.ch.et > 4) m.ch.emote = null; if (w) m.ch.emote = null;
-  m.ch.update(dt, a, m.world); const s = innerWidth > 760 ? (w ? 0.62 : 0.85) : 0, sw = Math.sin(m.t * 0.13) * 0.16 * (w ? 0 : 1); c.fov = 52; c.updateProjectionMatrix(); const ta = new THREE.Vector3(0 - s, 50.05, 7); c.position.set(0 - s + Math.sin(sw) * d, 50.5, 7 + Math.cos(sw) * d); c.lookAt(ta); m.world.rd = Math.min(rd, 7); U.uFar.value = m.world.rd * 16; m.world.update(c.position); fx.ambience(4, dt, false); fx.update(dt, innerWidth, innerHeight); U.uCave.value = 0; R.setTime(0.35, [1, 0.8, 0.84, 0.08], dt); R.render(dt, a.pos, mats.water, false);
+  m.ch.update(dt, a, m.world); const s = innerWidth > 760 ? (w ? 0.62 : 0.85) : 0, sw = Math.sin(m.t * 0.13) * 0.16 * (w ? 0 : 1); c.fov = 52; c.updateProjectionMatrix(); const ta = new THREE.Vector3(0 - s, 50.05, 7); c.position.set(0 - s + Math.sin(sw) * d, 50.5, 7 + Math.cos(sw) * d); c.lookAt(ta); m.world.rd = Math.min(rd, 7); U.uFar.value = m.world.rd * 16; m.world.update(c.position); fx.ambience(4, dt, false); fx.update(dt, innerWidth, innerHeight); U.uCave.value = 0; R.setTime(0.35, [1, 0.8, 0.84, 0.08], dt, 0); R.render(dt, a.pos, mats.water, false);
 }
 const PIy = (y) => Math.PI + y;
 
@@ -63,7 +66,7 @@ async function online(kind) {
 }
 const fromWelcome = (w) => ({ id: w.id | 0, seed: w.seed >>> 0, time: +w.time || 0.3, creative: !!w.creative, edits: Array.isArray(w.edits) ? w.edits : [], welcome: w, bots: 0 });
 function solo(cont) { if (busy) return; audio.init(); const s = cont ? store.get('solo', null) : null; launch(new Net(), s ? { ...base(), seed: s.seed, creative: s.creative, edits: s.edits, time: s.time, save: s } : base()); }
-function save() { const g = game; if (!g || g.net.online || g.me.dead) return; const s = { seed: g.world.seed, creative: g.creative, time: g.time, edits: g.world.packEdits(), inv: g.inv, arm: g.arm, xp: g.xp, pos: g.me.pos.toArray() }; if (!store.set('solo', s) && !g.warned) { g.warned = true; ui.toast('This world is too big to save in the browser.'); } }
+function save() { const g = game; if (!g || g.net.online || g.me.dead) return; const s = { seed: g.world.seed, creative: g.creative, time: g.time, edits: g.world.packEdits(), inv: g.inv, arm: g.arm, xp: g.xp, pos: g.me.pos.toArray(), spots: g.spots }; if (!store.set('solo', s) && !g.warned) { g.warned = true; ui.toast('This world is too big to save in the browser.'); } }
 function leave() { save(); const g = game; touch.stop(); ui.detach(); ui.locked = false; game = null; g.net.close(); g.dispose(); document.exitPointerLock?.(); openMenu(); }
 
 function bindMenu() {
@@ -92,7 +95,7 @@ function bindInput() {
   addEventListener('mousemove', (e) => { if (game && ui.locked && !touch.on) game.look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400)); }); addEventListener('wheel', (e) => { if (game && ui.locked) game.select((game.sel + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
   addEventListener('keydown', (e) => {
     if (!game) return; const t = e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT'; if (!$('chatin').hidden) { if (e.key === 'Enter' || e.key === 'Escape') { const i = $('chatin'), s = i.value.trim(); i.hidden = true; i.value = ''; if (e.key === 'Enter' && s) { ui.chat(game.me.name, s); game.tell({ t: 'chat', id: game.me.id, s }); } lock(); } return; }
-    if (ui.modal) { if (e.code === 'Escape' || ((e.code === 'KeyE' || (e.code === 'KeyP' && ui.market)) && !t)) { e.preventDefault(); ui.close(); } else if (e.code === 'KeyQ' && !t) { e.preventDefault(); ui.throwAway(); } return; } if (!$('wheel').hidden) { if (['KeyG', 'Escape'].includes(e.code)) ui.wheel(false); return; } if (!ui.locked) return; if (['Tab', 'Space', 'F5', 'KeyS', 'KeyD', 'KeyW', 'KeyF', 'KeyA', 'KeyE', 'KeyR', 'KeyQ', 'KeyC', 'KeyB', 'KeyU', 'KeyZ', 'KeyX', 'KeyI'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyW')) e.preventDefault(); if (e.repeat) return;
+    if (ui.modal) { if (e.code === 'Escape' || ((e.code === 'KeyE' || (e.code === 'KeyP' && ui.market)) && !t)) { e.preventDefault(); ui.close(); } else if (e.code === 'KeyQ' && !t) { e.preventDefault(); ui.throwAway(); } return; } if (!$('wheel').hidden) { if (['KeyG', 'Escape'].includes(e.code)) ui.wheel(false); return; } if (!ui.locked) return; if (['Tab', 'Space', 'F5', 'KeyS', 'KeyD', 'KeyW', 'KeyF', 'KeyA', 'KeyE', 'KeyR', 'KeyQ', 'KeyC', 'KeyB', 'KeyU', 'KeyZ', 'KeyX', 'KeyI', 'KeyJ'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyW')) e.preventDefault(); if (e.repeat) return;
     if (e.code === 'Tab') return ui.board(true); if (e.code === 'KeyE') return ui.open('inv'); if (e.code === 'KeyG') return ui.wheel(true); if (e.code === 'KeyP') return ui.open('shop'); if (e.code === 'KeyT' || e.code === 'Enter') { e.preventDefault(); $('chatin').hidden = false; document.exitPointerLock?.(); $('chatin').focus(); return; } game.key(e.code, true);
   });
   addEventListener('keyup', (e) => { if (!game) return; if (e.code === 'Tab') ui.board(false); game.key(e.code, false); }); addEventListener('blur', () => { if (game) { game.keys.clear(); game.btn = [0, 0, 0]; } }); addEventListener('beforeunload', save);
@@ -114,13 +117,13 @@ function step(dt) { // simulation only, also used while the tab is hidden
   const g = game; let t = dt; while (t > 0.0001 && game === g) { const h = Math.min(t, 1 / 50); g.update(h); t -= h; } return game === g;
 }
 function frame(dt) {
-  const g = game, p = g.me.pos; if (!step(dt)) return; g.camera(dt); const c = R.cam.position, l = g.world.light(c.x, c.y, c.z), id = g.world.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z)), under = l[0] < 0.08 && c.y < 90;
-  U.uTime.value += dt; U.uUnder.value = id === B.water ? 1 : id === B.lava ? 2 : 0; U.uFar.value = rd * 16; U.uFeet.value.copy(p); U.uFlick.value = 0.94 + Math.sin(U.uTime.value * 11) * 0.03 + Math.sin(U.uTime.value * 23) * 0.03; U.uCave.value = lerp(U.uCave.value, under ? 1 : clamp(1 - l[0] * 1.6, 0, 1) * 0.8, 1 - Math.exp(-dt * 2));
+  const g = game, p = g.me.pos; if (!step(dt)) return; g.camera(dt); const c = R.cam.position, l = g.world.light(c.x, c.y, c.z), id = g.world.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z)), dm = dimOf(c.x), under = dm < 0 ? 2 : dm ? 0 : l[0] < 0.08 && c.y < 90;
+  R.eyes = !g.me.dead && g.me.E.eyes > 0 ? 1 : 0; U.uTime.value += dt; U.uUnder.value = id === B.water ? 1 : id === B.lava ? 2 : 0; U.uFar.value = rd * 16; U.uFeet.value.copy(p); U.uFlick.value = 0.94 + Math.sin(U.uTime.value * 11) * 0.03 + Math.sin(U.uTime.value * 23) * 0.03; U.uCave.value = dm ? 0 : lerp(U.uCave.value, under ? 1 : clamp(1 - l[0] * 1.6, 0, 1) * 0.8, 1 - Math.exp(-dt * 2));
   const hb = ITEMS[g.cur?.id], lt = hb?.k === 'block' ? BLOCKS[hb.block].light : g.cur?.r >= 4 ? 7 : 0; fx.held = lt > 3 && !g.me.dead ? { x: p.x, y: p.y + 1.4, z: p.z, c: [1.3, 0.8, 0.42].map((v) => (v * lt) / 10), r: 5 + lt * 0.55 } : null;
   const d = !g.me.dead && hb?.tool === 'pick' ? [0, 0, 12, 17, 22, 30][g.cur.r] : 0; fx.xray(p, Math.max(d, !g.me.dead && g.me.buffs.ore > 0 ? 20 : 0), dt); const bi = g.world.biome(c.x, c.z); fx.ambience(bi, dt, U.uNight.value > 0.5); fx.update(dt, innerWidth, innerHeight);
   g.world.rd = rd; g.world.update(p, g.host ? [...g.actors.values()].filter((a) => !a.bot && a !== g.me).map((a) => a.pos) : [], under);
   const F = R.fx, hp = g.me.hp / g.me.maxHp; F.hurt = Math.max(0, F.hurt - dt * 1.7); F.flash = Math.max(0, F.flash - dt * 2.5); F.low = lerp(F.low, hp < 0.3 && !g.me.dead ? 1 - hp / 0.3 : g.me.dead ? 0.8 : 0, 0.06); F.chroma = F.hurt * 0.5 + fx.shake * 0.2; F.frost = lerp(F.frost, g.me.slow > 0 ? 1 : 0, 0.08);
-  audio.pos = c; audio.yaw = g.me.yaw; audio.ambient(under, p.y, g.me.vel.length()); R.setTime(g.time, HAZE[bi] ?? [0.65, 0.76, 0.88, 0.02], dt); ui.hud(dt); touch.update(g); R.render(dt, p, mats.water, g.fp); if ((g.saveT -= dt) < 0) { g.saveT = 20; save(); }
+  audio.pos = c; audio.yaw = g.me.yaw; audio.ambient(!!under || dm > 0, p.y, g.me.vel.length()); R.setTime(g.time, HAZE[bi] ?? [0.65, 0.76, 0.88, 0.02], dt, dm); ui.hud(dt); touch.update(g); R.render(dt, p, mats.water, g.fp); if ((g.saveT -= dt) < 0) { g.saveT = 20; save(); }
 }
 function loop() { requestAnimationFrame(loop); const n = performance.now(), dt = Math.min(0.1, (n - last) / 1000); last = n; if (document.hidden) return; adapt(dt); if (game) frame(dt); else if (menu) { U.uTime.value += dt; menuFrame(dt); } }
 function tickHidden() { // browsers freeze background tabs; a worker timer keeps a hosted match alive

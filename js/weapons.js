@@ -15,6 +15,7 @@ export const weapons = {
     const o = { d: 1 }, now = this.now; if (s.momentum) o.d *= 1 + clamp(((a.mom ?? 0) - 4) / 6, 0, 1);
     if (s.wet && [a, b].some((q) => this.world.get(Math.floor(q.pos.x), Math.floor(q.pos.y + 0.4), Math.floor(q.pos.z)) === B.water)) o.d *= 2;
     if (s.frenzy && first) { a.frenN = Math.min(6, now - (a.frenT ?? -9) < 1.6 ? (a.frenN ?? 0) + 1 : 1); a.frenT = now; }
+    if (s.rift && first && (a.riftN = (a.riftN ?? 0) + 1) >= 4) { a.riftN = 0; o.d *= 2; const c = b.center; this.fxAll({ k: 'ring', p: arr(c), s: 3.5, c: [0.7, 0.25, 1], a: 'warp' }); for (const [q] of this.actorsNear(c, 5, a)) if (q !== b) { const v = c.clone().sub(q.center).multiplyScalar(2.4); v.y = 3; this.hit(a, q, 3, v, { w: 'voidblade', proj: 1 }); } }
     if (s.boxer && first) { a.boxN = now - (a.boxT ?? -9) < 3 ? (a.boxN ?? 0) + 1 : 1; a.boxT = now; if (a.boxN >= 4) { a.boxN = 0; Object.assign(o, { d: 2, up: 15, rag: 1.3 }); this.fxAll({ k: 'ring', p: arr(b.center), s: 2, c: [1, 0.5, 0.2], a: 'heavy' }); } } return o;
   },
   /** How much faster the claws are after a few hits in a row. */
@@ -41,6 +42,7 @@ export const weapons = {
         a.riffN = ((a.riffN ?? 0) + 1) % 3; const pw = a.riffN === 0, w = NOTE[(Math.random() * 4) | 0]; for (let i = 1; i <= 3; i++) this.after(i * 0.05, () => { const p = e.clone().addScaledVector(dir, i * 2.3); this.fxAll({ k: 'ring', p: [p.x, p.y - 0.5, p.z], s: (pw ? 1.5 : 0.9) + i * 0.8, c: w, a: i > 1 ? '' : pw ? 'chord' : 'riff' }); });
         for (const [b] of this.cone(a, s.reach + R * 0.3, 0.6)) this.strike(a, b, it, s.dmg * (pw ? 1.7 : 1), s.kb, { proj: 1, ...(pw ? { up: 9, rag: 1 } : {}) }); break;
       }
+      default: this.special2(a, it, s, dir, charge);
     }
   },
   /** A shot straight through everyone and every wall. Walls take the edge off it. */
@@ -83,7 +85,7 @@ export const weapons = {
       case 'wildmagic': { const k = WILD[(Math.random() * WILD.length) | 0]; if (!this.ability2(a, it, aim, k, s, pw * 1.15, R, ring)) this.ability2(a, it, aim, 'meteor', s, pw, R, ring); else if (me) { this.ui.toast(`Wild Magic: ${ABIL[k].n}!`); return true; } if (me) this.ui.toast('Wild Magic: Meteor Shower!'); break; }
       case 'triyo': for (const off of [-0.55, 0, 0.55]) { const d = aim.clone().applyAxisAngle(UP, off); this.fire(a, 'yo', from(d, 0.5), d.multiplyScalar(26), { it, dmg: s.dmg * pw, kb: s.kb, c, off, quiet: off }); } this.swing(a, 'slash', 0.3, false); break;
       case 'solo': for (let i = 0; i < 7; i++) this.after(i * 0.28, () => { if (!ok()) return; this.swing(a, i % 2 ? 'cast' : 'sweep', 0.3, false); this.heal(a, 4 + R); const p = a.center; this.fxAll({ k: 'ring', p: [p.x, p.y - 0.5, p.z], s: 4 + (i % 3) * 1.5, c: NOTE[i % 4], a: i === 6 ? 'chord' : 'riff' }); for (const [b] of this.actorsNear(p, 6.5 + R * 0.2, a)) this.strike(a, b, it, s.dmg * 0.55 * pw, i === 6 ? 16 : 7, { proj: 1, rag: i === 6 ? 1.3 : 0 }); }); break;
-      default: return false;
+      default: return this.ability4(a, it, aim, id, s, pw, R, ring);
     } return true;
   },
 };

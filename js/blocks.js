@@ -129,6 +129,27 @@ for (const [m, n] of [['oak_planks', 'Oak'], ['cobble', 'Cobble'], ['stonebrick'
 for (const [k, n, l] of [['uncommon', 'Uncommon', 4], ['rare', 'Rare', 7], ['epic', 'Epic', 9], ['mythic', 'Mythic', 13]])
   add('crate_' + k, { n: n + ' Crate', t: ['crate_' + k, 'crate_' + k], h: 1, tool: 'axe', snd: 'wood', drop: null, use: 'crate', l });
 
+// --- space, the Underworld, ruins and newer biomes. Only ever append here: saved worlds store these ids. ---
+const gnd = (k, n, o = {}) => add(k, { n, h: 0.6, tool: 'shovel', snd: 'sand', cat: 'Natural', ...o }), wall = (k, n, o = {}) => add(k, { n, h: 2, tool: 'pick', cat: 'Building', ...o });
+gnd('moondust', 'Moon Dust'); wall('moonrock', 'Moon Rock', { cat: 'Natural' }); wall('moonbrick', 'Moon Bricks');
+ore('star_ore', 'Star Metal Ore', 3, 'star', 26, 0xfff2a0, 7, 4); ore('titan_ore', 'Titanium Ore', 2, 'titanium', 16, 0xbfe6ff, 0, 3.6);
+ore('hell_ore', 'Hellsteel Ore', 3, 'hellsteel', 26, 0xff5a2a, 6, 4); ore('void_ore', 'Voidite Ore', 4, 'voidite', 40, 0xb04aff, 5, 6);
+gnd('alienturf', 'Alien Turf', { t: ['alienturf_top', 'alienturf_side', 'moonrock'], snd: 'grass', l: 2 });
+add('alien_stem', { n: 'Alien Stem', h: 1, tool: 'axe', snd: 'wood', cat: 'Natural' }); add('alien_leaves', { n: 'Alien Fronds', h: 0.25, tool: 'axe', snd: 'grass', pass: 'cut', opaque: false, cat: 'Natural', sway: 1, l: 4 });
+plant('alienbulb', 'Alien Bulb', { drop: 'alienbulb', l: 10 });
+wall('alienplate', 'Alien Plating', { snd: 'metal', h: 3 }); wall('alienlight', 'Alien Light', { snd: 'glass', h: 0.6, l: 14 }); wall('hive', 'Alien Hive', { tool: 'axe', snd: 'dirt', h: 1.2, l: 3 });
+wall('hull', 'Hull Plating', { snd: 'metal', h: 3 }); wall('solar', 'Solar Panel', { t: ['solar', 'hull'], snd: 'glass', h: 1 });
+wall('hellstone', 'Hellstone', { h: 1.2, cat: 'Natural' }); gnd('soulsand', 'Soul Sand'); gnd('crimson', 'Crimson Moss', { t: ['crimson_top', 'crimson_side', 'hellstone'], snd: 'grass' });
+add('crimson_stem', { n: 'Crimson Stem', h: 1.2, tool: 'axe', snd: 'wood', cat: 'Natural', l: 3 }); add('crimson_cap', { n: 'Crimson Cap', h: 0.6, tool: 'axe', snd: 'wood', cat: 'Natural', l: 6 }); add('crimson_planks', { n: 'Crimson Planks', h: 1.3, tool: 'axe', snd: 'wood', cat: 'Building' });
+wall('hellbrick', 'Hell Bricks', { h: 2.5 }); wall('bonebrick', 'Bone Block', { h: 1.5 });
+plant('fire', 'Eternal Fire', { l: 14, hurt: 1, cat: null }); plant('soulfire', 'Soul Fire', { l: 12, hurt: 1, cat: null }); plant('bloodvine', 'Blood Roots', {});
+add('riftstone', { n: 'Rift Stone', h: 3, tool: 'pick', l: 12, snd: 'glass', cat: 'Utility' }); add('hellgate', { n: 'Underworld Gate', h: Infinity, drop: null, l: 12 }); add('crumble', { n: 'Crumbling Bedrock', h: 2.5, tool: 'pick', drop: 'cobble', l: 2 });
+add('scrapheap', { n: 'Scrap Heap', h: 1.6, tool: 'pick', snd: 'metal', drop: 'scrap', count: 2, xp: 3, cat: 'Natural' }); wall('rustplate', 'Rusty Plating', { snd: 'metal' }); wall('asphalt', 'Asphalt', { h: 1.4 }); wall('crackcon', 'Cracked Concrete', { h: 1.4 }); wall('barrel', 'Toxic Barrel', { t: ['barrel_top', 'barrel'], snd: 'metal', h: 1, l: 5 });
+plant('cobweb', 'Cobweb', { sway: 0, h: 0.2 });
+add('maple_leaves', { n: 'Maple Leaves', h: 0.25, tool: 'axe', snd: 'grass', pass: 'cut', opaque: false, cat: 'Natural', sway: 1 }); add('redwood_log', { n: 'Redwood Log', t: ['redwood_logtop', 'redwood_log'], h: 1.6, tool: 'axe', snd: 'wood', cat: 'Natural' }); add('redwood_planks', { n: 'Redwood Planks', h: 1.3, tool: 'axe', snd: 'wood', cat: 'Building' });
+add('deadlog', { n: 'Dead Log', h: 1.2, tool: 'axe', snd: 'wood', cat: 'Natural' }); gnd('duskgrass', 'Dusk Grass', { t: ['duskgrass_top', 'duskgrass_side', 'dirt'], snd: 'grass', drop: 'dirt' }); gnd('salt', 'Salt', { snd: 'snow' }); gnd('wasteland', 'Cracked Earth', { snd: 'dirt', h: 0.8 });
+plant('lavender', 'Lavender', { drop: 'lavender' }); wall('prism', 'Sky Crystal', { snd: 'glass', h: 1.2, l: 9, cat: 'Natural' });
+
 export const NB = BLOCKS.length;
 if (NB > 255) throw new Error('too many blocks');
 const u8 = (f) => Uint8Array.from({ length: 256 }, (_, i) => (i < NB ? +f(BLOCKS[i]) : 0));

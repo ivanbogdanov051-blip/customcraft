@@ -19,6 +19,8 @@ export const enchants = {
     if ((l = E('mark'))) { const m = (a.marks ??= new Map()), n = (m.get(b.id) ?? 0) + 1; m.set(b.id, n % 3); if (m.size > 40) m.clear(); if (n === 3) { d *= 1.8 + l * 0.6; this.fxAll({ k: 'ring', p: c.toArray(), s: 3, c: [0.75, 0.1, 1], a: 'boom' }); this.fxAll({ k: 'ring', p: [c.x, c.y + 0.6, c.z], s: 1.8, c: [1, 0.2, 0.4] }); } else this.fxAll({ k: 'ring', p: [c.x, c.y + 1.1, c.z], s: 0.4 + n * 0.3, c: [0.75, 0.1, 1] }); }
     if ((l = E('dizzy')) && Math.random() < 1 / (6 - l)) { q.dizzy = 1 + l; this.fxAll({ k: 'ring', p: [c.x, c.y + 1.1, c.z], s: 1, c: [1, 0.9, 0.2], a: 'flop' }); }
     if ((l = E('disarm')) && (a.disN = (a.disN ?? 0) + 1) >= [0, 12, 8][l]) { a.disN = 0; q.disarm = 1; }
+    if ((l = E('curse'))) q.curse = 0.1 + l * 0.1; if ((l = E('greed'))) { const n = a === this.me ? this.count('coin') : a.ai?.bag?.find((i) => i.id === 'coin')?.n ?? 0; d *= 1 + Math.min(l * 0.35, n / (15 - l * 5) / 100); } if ((l = E('giant')) && b.hp > a.hp) d *= 1 + l * 0.4 * clamp((b.hp - a.hp) / 150, 0.15, 1);
+    if ((l = E('charge'))) { if (now - (a.chT ?? -9) >= 3) { d *= l + 1.5; q.stun = Math.max(q.stun ?? 0, 0.5 + l * 0.4); this.fxAll({ k: 'bolt', p: [c.x, c.y + 12, c.z], q: c.toArray(), l: 0.3, a: 'thunder' }); } a.chT = now; }
     if (q.proj && (l = E('balloon'))) { q.float = 0.8 + l * 0.7; q.rag = 0; } return d;
   },
   /** Just after a hit landed. */
@@ -28,13 +30,14 @@ export const enchants = {
     if ((l = E('well')) && !(a.wellT > now)) { a.wellT = now + 0.5; const r = 3 + l * 2; this.fxAll({ k: 'ring', p: spot.toArray(), s: r, c: [0.5, 0.2, 1], a: 'vortex' }); for (const [c] of this.actorsNear(spot, r, a)) if (c !== b) { const v = spot.clone().sub(c.center).multiplyScalar(2.6); v.y = 3.5; this.hit(a, c, 1.5, v, { ...soft }); } }
     if ((l = E('bowl')) && (q.rag || k.length() > 9)) { const seen = new Set([a, b]); for (let i = 1; i < 14; i++) this.after(i * 0.07, () => { for (const [c] of this.actorsNear(b.center, 1.6, a)) if (!seen.has(c)) { seen.add(c); const v = c.center.sub(b.center).setY(0).normalize().multiplyScalar(10); v.y = 6; this.hit(a, c, 6 + l * 6, v, { ...soft, rag: 1 }); this.audio.play('heavy', c.center); } }); }
     if ((l = E('plague')) && !(a.plagueT > now)) { a.plagueT = now + 0.9; const p = V(spot.x, spot.y - 0.5, spot.z), f = this.floor(p); if (f !== null) p.y = f; this.zone('venom', p, 1 + l * 0.7, 3, a, it); }
+    if ((l = E('timebomb'))) this.timeBomb(a, b, it, l); if (q.crit && (l = E('falling'))) this.fallingStar(a, b, it, l);
     if ((l = E('pinata')) && Math.random() < 1 / (7 - l * 2)) for (let i = 0; i < 2; i++) this.dropItem(mk('coin', 1 + ((Math.random() * 2) | 0)), V(spot.x, spot.y + 0.6, spot.z), V(rnd(3), 5, rnd(3)));
     if ((l = E('spirit')) && (a.spiritN = (a.spiritN ?? 0) + 1) >= [0, 5, 3][l]) { a.spiritN = 0; if (!(a.spiritT > now)) { a.spiritT = now + 3; this.zone('orbit', a.center, 2.3, 3, a, it, { id: a.id, dmg: stat(it).dmg * 0.35 }); } }
     if (q.proj && (l = E('reel')) && ITEMS[w].proj && !(b.reelT > now)) { b.reelT = now + 0.4; const v = a.center.sub(spot), n = v.length(); v.normalize().multiplyScalar(Math.min(34, 4 + n * (l > 1 ? 1.7 : 0.9))); v.y = Math.max(v.y, 0) + 5; this.fxAll({ k: 'bolt', p: a.center.toArray(), q: spot.toArray(), l: 0.2 }); this.hit(a, b, 0.5, v, { ...soft, rag: 0.6 }); this.audio.play('hook'); }
   },
   /** What a hit with these extras does to the one who is hit. */
   suffer(a, k, o) {
-    const now = this.now; if (o.dizzy > 0) { a.dizzyT = now + Math.min(4, o.dizzy); if (a.ai) { a.ai.lapse = Math.min(4, o.dizzy); a.ai.drift = Math.random() * 6.28; } } if (o.float > 0) a.floatT = now + Math.min(4, o.float);
+    const now = this.now; if (o.curse > 0) { if (!(a.curseT > now)) this.fxAll({ k: 'ring', p: a.center.toArray(), s: 1.2, c: [0.6, 0.05, 0.5] }); a.curseT = now + 5; a.curseK = Math.min(0.5, o.curse); } if (o.dizzy > 0) { a.dizzyT = now + Math.min(4, o.dizzy); if (a.ai) { a.ai.lapse = Math.min(4, o.dizzy); a.ai.drift = Math.random() * 6.28; } } if (o.float > 0) a.floatT = now + Math.min(4, o.float);
     if (o.disarm && !a.mob) { const v = V(k.x * 0.4 + rnd(2), 5, k.z * 0.4 + rnd(2)), q = a.ai; let it = null; if (a === this.me) { it = this.cur; if (!it || ITEMS[it.id].max > 1 || this.creative) return; this.inv[this.sel] = null; this.select(this.sel); this.ui.toast('Your weapon was knocked away!'); } else if (q && a.held) { it = a.held; const n = q.bag.indexOf(it); if (n >= 0) q.bag.splice(n, 1); this.botEquip(a); } if (it) { this.dropItem(it, a.center, v); this.audio.play('forge', a.center); } }
   },
   /** Dodge: leap back out of trouble. */
@@ -120,7 +123,7 @@ export const enchants = {
   /** Every enchantment that works for the local player right now, for the strip on screen. p is how ready it is, on whether it is doing something. */
   worn() {
     const a = this.me, n = this.now, o = [], W = ITEMS[this.cur?.id], lb = W && ench(this.cur, 'leapback'), cd = (t, len) => clamp(1 - ((t ?? 0) - n) / len, 0, 1);
-    if (lb) o.push({ k: 'leapback', l: lb, p: cd(a.leapCd, 2.2 - lb * 0.5) });
+    if (lb) o.push({ k: 'leapback', l: lb, p: cd(a.leapCd, 2.2 - lb * 0.5) }); { const l = W && ench(this.cur, 'charge'); if (l) o.push({ k: 'charge', l, p: clamp((n - (a.chT ?? -9)) / 3, 0, 1) }); }
     for (const k in a.E) { if (!ENCH[k]?.on || ENCH[k].on === 'own') continue; const l = a.sumE(k), p = { ward: () => cd(a.wardT, Math.max(4, 15 - l * 3)), life: () => cd(a.lifeT, Math.max(30, 110 - l * 25)), mirror: () => cd(a.mirrorT, Math.max(2, 10 - l * 3)), decoy: () => cd(a.decoyT, Math.max(12, 40 - l * 10)), wisp: () => cd(a.wispT, Math.max(1, 3.4 - l * 0.8)), jet: () => clamp((a.fuel ?? 9) / this.fuelMax(a), 0, 1) }[k]?.() ?? null; o.push({ k, l, p, on: !!{ shade: () => a.inv, statue: () => a.sneak && a.ground, adrenal: () => a.hp < a.maxHp * 0.4, surf: () => a.surfing, spider: () => a.climb, jet: () => a.jetting, regen: () => a.hp < a.maxHp, trail: () => a.ground && Math.hypot(a.vel.x, a.vel.z) > 5.6 }[k]?.() }); } return o;
   },
 };
