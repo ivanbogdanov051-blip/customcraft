@@ -1,5 +1,5 @@
 // PeerJS star network. The host relays everything and owns bots, drops and scores.
-const PREFIX = 'customcraft-v5-', MAX = 12;
+const PREFIX = 'customcraft-v6-', MAX = 12;
 const opts = () => { const h = new URLSearchParams(location.search).get('peer'); if (!h) return undefined; const [host, port] = h.split(':'); return { host, port: +port, path: '/', secure: false }; }; // ?peer=host:port for a self-hosted broker
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const newCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[(Math.random() * 32) | 0]).join('');

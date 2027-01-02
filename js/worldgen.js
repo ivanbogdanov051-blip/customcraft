@@ -10,6 +10,8 @@ export const BI = Object.fromEntries(BIOMES.map((n, i) => [n.replace(/^The /, ''
 const [OCEAN, BEACH, PLAINS, FOREST, CHERRY, BIRCH, TUNDRA, TAIGA, DESERT, BADLANDS, JUNGLE, SAVANNA, SWAMP, VOLCANO, GLADE, MOUNTAIN, PEAKS, ARENA, MEADOW] = BIOMES.map((_, i) => i);
 
 const ARENA_H = 48, ARENA_R = 19, REGION = 88;
+/** Chance of each crate rarity, Common to Mythic, by where it stands. */
+const ODDS = { plain: [0.64, 0.25, 0.085, 0.02, 0.004, 0.001], good: [0, 0.52, 0.33, 0.11, 0.033, 0.007], cave: [0.22, 0.28, 0.28, 0.14, 0.06, 0.02], deep: [0, 0.16, 0.37, 0.27, 0.13, 0.07], vault: [0, 0, 0.38, 0.32, 0.19, 0.11] };
 export const idx = (x, y, z) => (y << 8) | (z << 4) | x;
 
 export class Gen {
@@ -139,6 +141,7 @@ export class Gen {
     }
     this.caves(data, cols, ox, oz);
     this.ores(data, cx, cz);
+    this.vault(data, cols, cx, cz);
     this.islands(data, ox, oz);
     this.structures(data, cx, cz);
     this.trees(data, ox, oz);
@@ -179,11 +182,11 @@ export class Gen {
         if (!OPAQUE[data[i]] || data[i] === B.bedrock) continue;
         const r = rand3(seed, wx, y + 900, wz);
         if (data[up] === 0) {
+          if (r > 0.99915 && y > 12 && Math.hypot(wx, wz) > 48) { data[up] = this.crateAt(wx, y + 1, wz, y < 34 ? 'deep' : 'cave'); continue; }
           if (lush) { data[i] = r < 0.8 ? B.moss : B.mycelium; if (r < 0.09) data[up] = B.glowshroom; else if (r < 0.2) data[up] = B.fern; }
           else if (cryst) { if (r < 0.35) data[i] = B.geode; if (r < 0.07) data[up] = B.crystal_bud; }
           else if (y < 16 && r < 0.18) data[i] = B.magma;
           else if (r < 0.008) data[up] = B.glowshroom;
-          else if (r < 0.0086 && y > 12) data[up] = this.crateAt(wx, y + 1, wz);
         } else if (data[i - 256] === 0 && y > 12) {
           if (cryst && r < 0.3) data[i] = B.geode;
           else if (lush && r < 0.5) { data[i] = B.moss; if (r < 0.03) data[i - 256] = B.shroom_cap; }
@@ -213,8 +216,15 @@ export class Gen {
     vein(3, B.gravel, 10, 60, 22);
   }
 
-  /** Which rarity a placed crate gets. Good spots (towers, dungeons, islands) start at Uncommon. */
-  crateAt(x, y, z, good) { let r = rand3(this.seed ^ 0x5bd1e9, x, y, z); const w = good ? [0, 0.52, 0.33, 0.11, 0.033, 0.007] : [0.64, 0.25, 0.085, 0.02, 0.004, 0.001]; for (let i = 0; i < 6; i++) if ((r -= w[i]) < 0) return CRATES[i]; return CRATES[good ? 1 : 0]; }
+  /** Which rarity a placed crate gets, by kind of place (see ODDS). The best ones are underground, and deeper is better. */
+  crateAt(x, y, z, kind = 'plain') { let r = rand3(this.seed ^ 0x5bd1e9, x, y, z); const w = ODDS[kind]; for (let i = 0; i < 6; i++) if ((r -= w[i]) < 0) return CRATES[i]; return CRATES[w.findIndex((v) => v > 0)]; }
+  /** Small sealed treasure rooms buried deep in the rock. Dig, follow a cave that cuts into one, or use a Crate Radar. */
+  vault(data, cols, cx, cz) {
+    const r = mulberry(hash3(this.seed, cx, 313, cz)); if (r() > 0.045 || Math.hypot(cx * CH + 8, cz * CH + 8) < 64) return;
+    const x = 3 + ((r() * 10) | 0), z = 3 + ((r() * 10) | 0), hi = Math.min(38, cols[z * 16 + x].h - 16); if (hi < 14) return; const y = 13 + ((r() * (hi - 12)) | 0), id = this.crateAt(cx * CH + x, y, cz * CH + z, 'vault');
+    for (let b = -1; b <= 3; b++) for (let c = -2; c <= 2; c++) for (let a = -2; a <= 2; a++) { const wall = b < 0 || b > 2 || Math.abs(a) === 2 || Math.abs(c) === 2; data[idx(x + a, y + b, z + c)] = !wall ? 0 : b === -1 && !a && !c ? B.geode : r() < 0.4 ? B.mossbrick : B.stonebrick; }
+    for (const [a, c] of [[-1, -1], [1, 1]]) data[idx(x + a, y + 2, z + c)] = B.lamp; data[idx(x, y, z)] = id;
+  }
   islands(data, ox, oz) {
     for (let z = 0; z < CH; z++) for (let x = 0; x < CH; x++) {
       const wx = ox + x, wz = oz + z;
@@ -224,7 +234,7 @@ export class Gen {
       const base = 96, up = Math.round(Math.min(n * 16, 3)), dn = Math.round(n * 60 + this.det.n2(wx / 5, wz / 5) * 2);
       for (let y = base - dn; y <= base + up; y++) data[idx(x, y, z)] = y === base + up ? B.grass : y > base + up - 3 ? B.dirt : B.stone;
       const r = rand3(this.seed, wx, 77, wz);
-      if (n > 0.1 && r < 0.0015) data[idx(x, base + up + 1, z)] = this.crateAt(wx, base + up + 1, wz, true);
+      if (n > 0.1 && r < 0.0015) data[idx(x, base + up + 1, z)] = this.crateAt(wx, base + up + 1, wz, 'good');
       else if (r < 0.3) data[idx(x, base + up + 1, z)] = r < 0.03 ? B.flower_blue : B.tallgrass;
     }
   }
@@ -361,8 +371,8 @@ export class Gen {
   }
 
   structures(data, cx, cz) {
-    const ox = cx * CH, oz = cz * CH;
-    const set = (x, y, z, b) => { if (b === B.crate || b === B.goldcrate) b = this.crateAt(x, y, z, b === B.goldcrate); x -= ox; z -= oz; if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 0 && y < WH) data[idx(x, y, z)] = b; };
+    const ox = cx * CH, oz = cz * CH; let deep = false;
+    const set = (x, y, z, b) => { if (b === B.crate || b === B.goldcrate) b = this.crateAt(x, y, z, b === B.crate ? 'plain' : deep ? 'deep' : 'good'); x -= ox; z -= oz; if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 0 && y < WH) data[idx(x, y, z)] = b; };
     const box = (x0, y0, z0, x1, y1, z1, b) => {
       for (let y = y0; y <= y1; y++) for (let z = Math.max(z0, oz); z <= Math.min(z1, oz + 15); z++) for (let x = Math.max(x0, ox); x <= Math.min(x1, ox + 15); x++) set(x, y, z, b);
     };
@@ -371,7 +381,7 @@ export class Gen {
     for (let rx = rx0; rx <= rx1; rx++) for (let rz = rz0; rz <= rz1; rz++) {
       const s = this.region(rx, rz);
       if (!s || s.x + s.r < ox || s.x - s.r > ox + 15 || s.z + s.r < oz || s.z - s.r > oz + 15) continue;
-      this[s.type](s, set, box, mulberry(s.seed));
+      deep = s.type === 'dungeon'; this[s.type](s, set, box, mulberry(s.seed));
     }
   }
 

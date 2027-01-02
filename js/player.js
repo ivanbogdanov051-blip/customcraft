@@ -62,12 +62,24 @@ export const player = {
       case 'KeyV': case 'F5': this.camMode = (this.camMode + 1) % 3; break; case 'KeyR': if (!a.dead) { if (a.ch.rag) a.ragT = Math.min(a.ragT, 0.05); else this.rag(a, V(a.dir.x * 4, 2.5, a.dir.z * 4), 1.2, 0.8); } break;
       case 'KeyQ': this.qT = this.now; this.throwHeld(this.keys.has('ControlLeft')); break;
       case 'KeyB': if (isBlock(this.cur)) { this.shape = (this.shape + 1) % SHAPES.length; this.ui.toast(`Build shape: ${SHAPES[this.shape]}`); this.audio.play('ui'); } else this.ui.toast('Hold a block to change the build shape'); break;
-      case 'BracketLeft': case 'KeyZ': this.size = Math.max(2, this.size - 1); this.ui.dirty(); break; case 'BracketRight': case 'KeyX': this.size = Math.min(14, this.size + 1); this.ui.dirty(); break; case 'KeyU': this.undoBuild(); break; case 'KeyI': this.ui.readHeld(); break;
+      case 'BracketLeft': case 'KeyZ': this.size = Math.max(2, this.size - 1); this.ui.dirty(); break; case 'BracketRight': case 'KeyX': this.size = Math.min(14, this.size + 1); this.ui.dirty(); break; case 'KeyU': this.undoBuild(); break; case 'KeyH': this.goHome(); break; case 'KeyI': this.ui.readHeld(); break;
       case 'KeyF': if (a.dead || a.ch.rag) break; if (!this.useAbility()) this.audio.play('deny'); break; case 'Space': if (a.dead) this.wantRespawn = true; if (this.creative) { if (this.now - (this.spT ?? 0) < 0.3) { a.fly = !a.fly; this.spT = 0; } else this.spT = this.now; } break;
     }
   },
   look(dx, dy) { const a = this.me, s = 0.0022 * this.set.sens * (this.fov / 80); if (a.ch.rag) { this.orbY = (this.orbY ?? a.yaw) - dx * s; this.orbP = clamp((this.orbP ?? -0.3) - dy * s, -1.4, 0.9); return; } a.yaw -= dx * s; a.pitch = clamp(a.pitch - dy * s, -1.55, 1.55); if (a.jetting) this.tilt = clamp((this.tilt ?? 0) - dx * s * 0.5, -0.35, 0.35); this.swX = clamp((this.swX ?? 0) - dx * 0.0006, -0.08, 0.08); this.swY = clamp((this.swY ?? 0) + dy * 0.0006, -0.08, 0.08); },
-  onDeath() { this.release(); this.orbY = this.me.yaw; this.orbP = -0.35; this.wantRespawn = true; this.ui.death(true); },
+  /** Seconds until the last hit given or taken no longer counts as a battle. */
+  battle() { return this.creative ? 0 : Math.max(0, 10 - (this.now - (this.fightT ?? -99))); },
+  /** Teleport to spawn: stand still for three seconds, and only outside a battle. */
+  goHome() {
+    const a = this.me, no = (t) => { this.ui.toast(t); this.audio.play('deny'); }; if (a.dead || a.ch.rag) return this.audio.play('deny'); if (this.homeT > 0) { this.homeT = 0; return this.ui.toast('Teleport cancelled'); }
+    const w = this.battle(); if (w > 0) return no(`You are in a battle. Try again in ${Math.ceil(w)}s`); if (this.inSpawn(a)) return no('You are already at spawn'); this.homeT = 3; this.homeP = a.pos.clone(); this.homeR = 0; this.ui.toast('Going to spawn. Stand still for 3 seconds');
+  },
+  homeTick(a, dt) {
+    if (!(this.homeT > 0)) return; const why = this.battle() > 0 ? 'Teleport cancelled: you are in a battle' : a.pos.distanceTo(this.homeP) > 0.7 ? 'Teleport cancelled: you moved' : ''; if (why) { this.homeT = 0; this.ui.toast(why); return this.audio.play('deny'); }
+    if ((this.homeR -= dt) <= 0) { this.homeR = 0.5; const p = a.pos; this.fxAll({ k: 'ring', p: [p.x, p.y + 0.1, p.z], s: 2.6 - this.homeT * 0.5, c: [0.4, 0.9, 1], a: 'pad' }); } if ((this.homeT -= dt) > 0) return;
+    this.homeT = 0; this.release(); const from = a.pos.clone(); this.place(a); const to = a.pos.clone(); a.pos.copy(from); this.warp(a, to); a.protect = Math.max(a.protect, 2); a.pitch = 0; this.ui.toast('Welcome back to spawn');
+  },
+  onDeath() { this.homeT = 0; this.release(); this.orbY = this.me.yaw; this.orbP = -0.35; this.wantRespawn = true; this.ui.death(true); },
   useAbility() {
     const a = this.me, i = this.cur; if (i && this.btn[0] && ench(i, 'shatter') && !a.dead && !a.ch.rag) { if (this.now - (this.shT ?? -9) < 0.8) { this.shT = 0; this.atkT = 0.6; return this.shatter(a, i); } this.shT = this.now; const c = a.center; this.fxAll({ k: 'ring', p: c.toArray(), s: 1.4, c: [1, 0.3, 0.2], a: 'pad' }); this.ui.toast('Once more to shatter it!'); return true; }
     if (i && this.ability(a, i)) { this.vmKick = 1; return true; } return false; },
@@ -76,7 +88,7 @@ export const player = {
     const K = this.keys, T = this.stick, on = this.active(); let f = on ? (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0) - (T?.y ?? 0) : 0, s = on ? (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0) + (T?.x ?? 0) : 0, sy = Math.sin(a.yaw), cy = Math.cos(a.yaw); if (K.has('KeyW') && (K.has('ShiftLeft') || this.set.autorun)) this.spr = true; if (T?.run || (T && T.y < -0.5 && this.set.autorun)) this.spr = true; if (!(K.has('KeyW') || (T && T.y < -0.5 && (T.run || this.spr))) || a.sneak) this.spr = false;
     if (on && this.qT && K.has('KeyQ') && this.now - this.qT > 0.35) { this.qT = 0; this.throwHeld(true); } // hold Q: the whole stack
     if (a.dizzyT > this.now) { f = -f; s = -s; this.tilt = Math.sin(this.now * 5) * 0.12; } const lb = ench(this.cur, 'leapback'); if (lb && f < -0.5 && !K.has('ControlLeft') && !K.has('KeyC')) this.leapBack(a, lb);
-    const busy = this.eatT > 0 || this.drawT > 0; this.move(a, { x: -sy * f + cy * s, z: -cy * f - sy * s, jump: on && K.has('Space'), sprint: this.spr && !busy, sneak: on && (K.has('ControlLeft') || K.has('KeyC')) }, dt); if (a.fly && a.ground) a.fly = false; if (!this.creative) a.fly = false;
+    const busy = this.eatT > 0 || this.drawT > 0; this.move(a, { x: -sy * f + cy * s, z: -cy * f - sy * s, jump: on && K.has('Space'), sprint: this.spr && !busy, sneak: on && (K.has('ControlLeft') || K.has('KeyC')) }, dt); if (a.fly && a.ground) a.fly = false; if (!this.creative) a.fly = false; this.homeTick(a, dt);
     if (this.stepY) this.stepY *= Math.exp(-dt * 14); this.ui.death(false); this.atkT -= dt; this.useT -= dt; this.placeT -= dt; if (!on || a.stun > 0) { this.mine = null; this.crack.visible = false; if (this.drawT > 0) { this.drawT = 0; a.draw = 0; } return; }
     const i = this.cur, d = ITEMS[i?.id], st = stat(i), L = this.btn[0], Rb = this.btn[2], e = a.eye, dir = a.dir, h = this.aim = this.world.raycast(e, dir, this.creative ? 9 : 5.2);
     // middle click: pick block
